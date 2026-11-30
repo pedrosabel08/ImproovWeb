@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/config/session_bootstrap.php';
-session_start();
+// session_start();
 include 'conexao.php';
 
 $response = ["success" => false, "message" => "Erro ao atualizar informações."];
@@ -22,31 +22,30 @@ error_reporting(E_ALL);
 if (!is_dir($logDir)) {
     @mkdir($logDir, 0755, true);
 }
-$startEntry = date('Y-m-d H:i:s') . ' | START | user: ' . (isset($_SESSION['idusuario']) ? $_SESSION['idusuario'] : 'n/a') . ' | colaborador: ' . (isset($_SESSION['idcolaborador']) ? $_SESSION['idcolaborador'] : 'n/a') . ' | post: ' . json_encode($_POST ?? []) . PHP_EOL;
+$startEntry = date('Y-m-d H:i:s') . ' | START | user: ' . (isset($_SESSION['idusuario']) ? $_SESSION['idusuario'] : 'n/a') . ' | colaborador: ' . (isset($_SESSION['idcolaborador']) ? $_SESSION['idcolaborador'] : 'n/a') . PHP_EOL;
 file_put_contents($logFile, $startEntry, FILE_APPEND | LOCK_EX);
 
 function respond_and_exit($conn, &$response, $message, $sql_error = null)
 {
     $response['success'] = false;
     $response['message'] = $message;
-    if ($sql_error) {
-        $response['sql_error'] = $sql_error;
-    }
+
         // Write to log file
         $logDir = __DIR__ . '/logs';
         $logFile = $logDir . '/updateInfos.log';
         $userId = isset($_SESSION['idusuario']) ? $_SESSION['idusuario'] : 'n/a';
         $colabId = isset($_SESSION['idcolaborador']) ? $_SESSION['idcolaborador'] : 'n/a';
-        $postJson = json_encode($_POST ?? []);
+
         $logEntry = date('Y-m-d H:i:s') . ' | ' . $message;
         if ($sql_error) {
             $logEntry .= ' | SQL: ' . $sql_error;
         }
-        $logEntry .= ' | user: ' . $userId . ' | colaborador: ' . $colabId . ' | post: ' . $postJson . PHP_EOL;
+        $logEntry .= ' | user: ' . $userId . ' | colaborador: ' . $colabId . PHP_EOL;
         // Attempt to write; suppress warnings but still proceed to return JSON
         @file_put_contents($logFile, $logEntry, FILE_APPEND | LOCK_EX);
 
         if ($conn) {
+            @$conn->rollback();
             $conn->close();
         }
         header('Content-Type: application/json');
@@ -55,22 +54,26 @@ function respond_and_exit($conn, &$response, $message, $sql_error = null)
 }
 
 if (!isset($_SESSION['idcolaborador']) || !isset($_SESSION['idusuario'])) {
+    http_response_code(401);
     respond_and_exit($conn, $response, 'Erro: usuário não autenticado.');
 }
 
-
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($_SESSION['profile_csrf'] ?? '', $_POST['csrf_token'])) || empty($_SESSION['profile_csrf'])) { http_response_code(403); respond_and_exit($conn, $response, 'Solicitação inválida. Atualize a página e tente novamente.'); }
+if (!empty($_FILES['thumb']['name'])) { $f = $_FILES['thumb']; $allowed = ['image/jpeg','image/png','image/webp','image/gif']; if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > 5 * 1024 * 1024 || !in_array((new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']), $allowed, true)) { http_response_code(422); respond_and_exit($conn, $response, 'Escolha uma imagem JPG, PNG, WEBP ou GIF de até 5 MB.'); } }
 if (isset($_SESSION['idusuario'])) {
     $usuario_id = $_SESSION['idusuario'];
     $colaborador_id = $_SESSION['idcolaborador'];
 
+    $conn->begin_transaction();
     // Receber e validar os dados do formulário
     $nome = $_POST['nome'] ?? '';
-    $senha = $_POST['senha'] ?? '';
     $email = $_POST['email'] ?? '';
     $telefone = $_POST['telefone'] ?? '';
     $cpf = $_POST['cpf'] ?? '';
     $cep = $_POST['cep'] ?? '';
     $bairro = $_POST['bairro'] ?? '';
+    $uf = $_POST['uf'] ?? '';
+    $localidade = $_POST['localidade'] ?? '';
     $rua = $_POST['rua'] ?? '';
     $numero = $_POST['numero'] ?? 0;
     $complemento = $_POST['complemento'] ?? '';
@@ -93,15 +96,17 @@ if (isset($_SESSION['idusuario'])) {
     $tamanho_calcado    = $_POST['tamanho_calcado'] ?? '';
     $observacoes        = $_POST['observacoes'] ?? '';
 
+    if (trim($nome) === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || trim($telefone) === '' || trim($cpf) === '' || trim($cep) === '' || trim($bairro) === '' || trim($rua) === '' || trim((string)$numero) === '' || empty($data_nascimento)) { http_response_code(422); respond_and_exit($conn, $response, 'Verifique os campos obrigatórios e o e-mail informado.'); }
+
     // Atualizando o usuário (tabela usuario) com UPDATE para evitar erros com colunas NOT NULL não fornecidas
-    $queryUsuario = "UPDATE usuario SET nome_usuario = ?, senha = ?, email = ? WHERE idusuario = ?";
+    $queryUsuario = "UPDATE usuario SET nome_usuario = ?, email = ? WHERE idusuario = ?";
 
     // bind_param: 3 strings e 1 inteiro (sssi)
     $stmtUsuario = $conn->prepare($queryUsuario);
     if ($stmtUsuario === false) {
         respond_and_exit($conn, $response, 'Erro ao preparar query Usuario', $conn->error);
     }
-    if ($stmtUsuario->bind_param("sssi", $nome, $senha, $email, $usuario_id) === false) {
+    if ($stmtUsuario->bind_param("ssi", $nome, $email, $usuario_id) === false) {
         respond_and_exit($conn, $response, 'Erro ao bind_param Usuario', $stmtUsuario->error);
     }
     if ($stmtUsuario->execute() === false) {
@@ -184,18 +189,11 @@ if (isset($_SESSION['idusuario'])) {
                     // attempt to update DB; if column missing, try to add it
                     $updateThumbSql = "UPDATE informacoes_usuario SET thumb = ? WHERE usuario_id = ?";
                     $stmtThumb = $conn->prepare($updateThumbSql);
-                    if ($stmtThumb === false) {
-                        // try to add column and prepare again
-                        $alter = "ALTER TABLE informacoes_usuario ADD COLUMN thumb VARCHAR(255) DEFAULT NULL";
-                        if ($conn->query($alter) === false) {
-                            @file_put_contents($logFile, date('Y-m-d H:i:s') . ' | Failed to add thumb column: ' . $conn->error . PHP_EOL, FILE_APPEND | LOCK_EX);
-                        }
-                        $stmtThumb = $conn->prepare($updateThumbSql);
-                    }
+                    if ($stmtThumb === false) { respond_and_exit($conn, $response, 'Não foi possível salvar a foto.'); }
                     if ($stmtThumb !== false) {
                         if ($stmtThumb->bind_param('si', $thumbPath, $usuario_id) !== false) {
                             if ($stmtThumb->execute() === false) {
-                                @file_put_contents($logFile, date('Y-m-d H:i:s') . ' | Failed to update thumb: ' . $stmtThumb->error . PHP_EOL, FILE_APPEND | LOCK_EX);
+                                respond_and_exit($conn, $response, 'Não foi possível salvar a foto.');
                             } else {
                                 // set session so header/avatar updates immediately
                                 if (session_status() !== PHP_SESSION_ACTIVE) session_start();
@@ -207,21 +205,23 @@ if (isset($_SESSION['idusuario'])) {
                         $stmtThumb->close();
                     }
                 } else {
-                    @file_put_contents($logFile, date('Y-m-d H:i:s') . " | move_uploaded_file failed\n", FILE_APPEND | LOCK_EX);
+                    respond_and_exit($conn, $response, 'Não foi possível salvar a foto.');
                 }
             }
         }
     }
 
     // Atualizando o endereço (tabela endereco)
-    $queryEndereco = "INSERT INTO endereco (usuario_id, rua, numero, bairro, complemento, cep)
-        VALUES (?, ?, ?, ?, ?, ?)
+    $queryEndereco = "INSERT INTO endereco (usuario_id, rua, numero, bairro, complemento, cep, uf, localidade)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
             rua = VALUES(rua),
             numero = VALUES(numero),
             bairro = VALUES(bairro),
             complemento = VALUES(complemento),
-            cep = VALUES(cep);
+            cep = VALUES(cep),
+            uf = VALUES(uf),
+            localidade = VALUES(localidade);
     ";
 
     // Aqui bind_param deve ter 6 elementos: "issssss" (6 strings)
@@ -229,7 +229,7 @@ if (isset($_SESSION['idusuario'])) {
     if ($stmtEndereco === false) {
         respond_and_exit($conn, $response, 'Erro ao preparar query Endereco', $conn->error);
     }
-    if ($stmtEndereco->bind_param("isssss", $usuario_id, $rua, $numero, $bairro, $complemento, $cep) === false) {
+    if ($stmtEndereco->bind_param("isssssss", $usuario_id, $rua, $numero, $bairro, $complemento, $cep, $uf, $localidade) === false) {
         respond_and_exit($conn, $response, 'Erro ao bind_param Endereco', $stmtEndereco->error);
     }
     if ($stmtEndereco->execute() === false) {
@@ -239,7 +239,6 @@ if (isset($_SESSION['idusuario'])) {
     $stmtEndereco->close();
 
     // Atualizando o endereço do CNPJ (tabela endereco_cnpj)
-    @file_put_contents($logFile, date('Y-m-d H:i:s') . ' | Preparing EnderecoCnpj with values: rua_cnpj=' . $rua_cnpj . ' numero_cnpj=' . $numero_cnpj . ' bairro_cnpj=' . $bairro_cnpj . ' cep_cnpj=' . $cep_cnpj . '\n', FILE_APPEND | LOCK_EX);
 
     // If no CNPJ-related data was provided, skip this block to avoid inserting empty strings into integer columns
     $cnpjFields = [
@@ -302,8 +301,6 @@ if (isset($_SESSION['idusuario'])) {
         @file_put_contents($logFile, date('Y-m-d H:i:s') . ' | Skipping EnderecoCnpj: no CNPJ data provided\n', FILE_APPEND | LOCK_EX);
     }
 
-    @file_put_contents($logFile, date('Y-m-d H:i:s') . ' | Preparing PerfilColaborador with values: colab=' . $colaborador_id . ' horario=' . $horario_disponivel . ' modalidade=' . $modalidade . ' camisa=' . $tamanho_camisa . ' calcado=' . $tamanho_calcado . '\n', FILE_APPEND | LOCK_EX);
-
     $sql = "INSERT INTO perfil_colaborador (
         colaborador_id, 
         horario_disponivel, 
@@ -340,6 +337,7 @@ if (isset($_SESSION['idusuario'])) {
     @file_put_contents($logFile, date('Y-m-d H:i:s') . ' | PerfilColaborador updated OK | colab: ' . $colaborador_id . PHP_EOL, FILE_APPEND | LOCK_EX);
     $stmt->close();
 
+    $conn->commit();
     $response["success"] = true;
     $response["message"] = "Informações atualizadas com sucesso!";
 } else {

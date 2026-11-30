@@ -1,5 +1,6 @@
 import { createPersonPicker } from "./person-camera.js?v=2";
 import { setupSeagullMode } from "./seagull-mode.js?v=3";
+import { hudTool } from "./viewer-hud.js?v=20261125-hud";
 
 const KEYS = new Set([
   "KeyW",
@@ -26,6 +27,7 @@ export function setupExploration({
   getFloor,
   disposeResources,
   onChange,
+  onModeRequest,
 }) {
   const bar = document.createElement("div");
   bar.className = "person-camera-controls";
@@ -40,15 +42,16 @@ export function setupExploration({
   modes.className = "hud-modes";
   modes.setAttribute("aria-label", "Modo de navegação");
   for (const [value, label, icon] of [
-    ["orbit", "Orbital", "rotate"], ["josh", "Caminhada", "person-walking"],
+    ["orbit", "Orbital", "rotate"],
+    ["josh", "Caminhada", "person-walking"],
     ["seagull", "Voo", "paper-plane"],
   ]) {
     const mode = document.createElement("button");
     mode.type = "button";
     mode.dataset.mode = value;
-    mode.innerHTML = `<i aria-hidden="true" class="fa-solid fa-${icon}"></i>`;
-    mode.append(label);
-    mode.addEventListener("click", () => selectMode(value));
+    if (viewport.closest("#flowSpatialWorkspace")) hudTool(mode, icon, label);
+    else mode.textContent = label;
+    mode.addEventListener("click", () => onModeRequest(value));
     modes.append(mode);
   }
   function markMode(value) {
@@ -124,8 +127,17 @@ export function setupExploration({
   }
 
   const flight = setupSeagullMode({
-    viewport, bar, scene, canvas, orbitCamera, controls, available,
-    getSource: getFlightSource, getFloor, disposeResources, show,
+    viewport,
+    bar,
+    scene,
+    canvas,
+    orbitCamera,
+    controls,
+    available,
+    getSource: getFlightSource,
+    getFloor,
+    disposeResources,
+    show,
     onChange: (position) => onChange(position, "seagull"),
     onExit(message) {
       stop();
@@ -145,15 +157,16 @@ export function setupExploration({
 
   function stopJosh() {
     const wasActive = !!explorer;
-    if (wasActive) savedJosh = {
-      model: cache.model,
-      position: explorer.position.clone(),
-      yaw: explorer.yaw,
-      pitch: explorer.pitch,
-      firstPerson: explorer.firstPerson,
-      firstPersonFov: explorer.firstPersonFov,
-      distance: explorer.distance,
-    };
+    if (wasActive)
+      savedJosh = {
+        model: cache.model,
+        position: explorer.position.clone(),
+        yaw: explorer.yaw,
+        pitch: explorer.pitch,
+        firstPerson: explorer.firstPerson,
+        firstPersonFov: explorer.firstPersonFov,
+        distance: explorer.distance,
+      };
     if (wasActive && drag && canvas.hasPointerCapture(drag.id))
       canvas.releasePointerCapture(drag.id);
     loading?.abort();
@@ -236,7 +249,10 @@ export function setupExploration({
         collision,
       };
       const position = resume?.position.clone() ?? collision.place(hit);
-      if (!position || (resume && collision.blocked(position.x, position.y, position.z))) {
+      if (
+        !position ||
+        (resume && collision.blocked(position.x, position.y, position.z))
+      ) {
         loading = null;
         viewport.classList.remove("exploration-loading");
         show("Escolha um ponto com espaço livre sobre o piso.");
@@ -266,6 +282,7 @@ export function setupExploration({
       loading = null;
       placing = false;
       scene.add(josh.scene);
+      josh.scene.visible = !paused;
       previousEnabled = controls.enabled;
       controls.enabled = false;
       previousFrame = null;
@@ -276,8 +293,11 @@ export function setupExploration({
       perspectiveButton.hidden = exitButton.hidden = false;
       syncPerspective();
       updateTouch();
-      show(touch.matches ? "Arraste para olhar e use as setas para caminhar." :
-        "WASD mover · arraste para olhar · Shift correr · V perspectiva · Esc sair");
+      show(
+        touch.matches
+          ? "Arraste para olhar e use as setas para caminhar."
+          : "WASD mover · arraste para olhar · Shift correr · V perspectiva · Esc sair",
+      );
       onChange(explorer.position, "josh");
     } catch (failure) {
       if (loading !== controller) return;
@@ -295,7 +315,8 @@ export function setupExploration({
     stop();
     if (!available() || next === "orbit") return;
     markMode(next);
-    exitButton.textContent = next === "seagull" ? "Sair do voo" : "Voltar à vista aérea";
+    exitButton.textContent =
+      next === "seagull" ? "Sair do voo" : "Voltar à vista aérea";
     exitButton.hidden = false;
     if (next === "seagull") {
       // Both modes can build a large collision index. Keep only the active one.
@@ -462,12 +483,25 @@ export function setupExploration({
 
   return {
     selectMode,
+    syncModeAvailability() {
+      const enabled = available();
+      if (modes.firstElementChild.disabled === enabled)
+        for (const mode of modes.children) mode.disabled = !enabled;
+    },
     get anchor() {
       if (!explorer) return flight.anchor;
-      return {position:explorer.position.clone(),yaw:explorer.yaw,pitch:explorer.pitch,
-        firstPerson:explorer.firstPerson,firstPersonFov:explorer.firstPersonFov,distance:explorer.distance};
+      return {
+        position: explorer.position.clone(),
+        yaw: explorer.yaw,
+        pitch: explorer.pitch,
+        firstPerson: explorer.firstPerson,
+        firstPersonFov: explorer.firstPersonFov,
+        distance: explorer.distance,
+      };
     },
-    get camera() { return explorer?.camera || flight.camera; },
+    get camera() {
+      return explorer?.camera || flight.camera;
+    },
     resumeAtOffset(offset) {
       if (offset.lengthSq() < 1e-8) return;
       if (!explorer) {
@@ -480,14 +514,27 @@ export function setupExploration({
       const candidate = explorer.position.clone();
       const steps = Math.max(1, Math.ceil(horizontal / 0.12));
       for (let step = 0; step < steps; step++) {
-        if (!explorer.collision.tryMove(candidate, offset.x / steps, offset.z / steps)) return;
+        if (
+          !explorer.collision.tryMove(
+            candidate,
+            offset.x / steps,
+            offset.z / steps,
+          )
+        )
+          return;
       }
       explorer.position.copy(candidate);
       explorer.josh.scene.position.copy(candidate);
       explorer.updateCamera(0, true);
     },
     groundAt(x, z) {
-      return (cache?.collision || flight.collision)?.groundHeight(x, z, getFlightSource().bounds?.min.y ?? 0) ?? 0;
+      return (
+        (cache?.collision || flight.collision)?.groundHeight(
+          x,
+          z,
+          getFlightSource().bounds?.min.y ?? 0,
+        ) ?? 0
+      );
     },
     pause(value) {
       paused = value;
@@ -523,8 +570,6 @@ export function setupExploration({
       const enabled = available();
       if (!enabled && (explorer || placing)) stop();
       button.disabled = !enabled;
-      if (modes.firstElementChild.disabled === enabled)
-        for (const mode of modes.children) mode.disabled = !enabled;
       if (flight.engaged) return flight.update(now);
       if (!explorer) return null;
       const dt =

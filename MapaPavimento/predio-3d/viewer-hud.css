@@ -1,0 +1,513 @@
+/* Tokens da HUD, derivados do tema espacial compartilhado com a planta. */
+.flow-spatial-page {
+  --hud-surface: var(--spatial-panel);
+  --hud-border: var(--spatial-border);
+  --hud-text: var(--spatial-text);
+  --hud-muted: var(--spatial-text-muted);
+  --hud-hover: var(--spatial-surface);
+  --hud-blue: var(--spatial-accent);
+  --hud-selected: var(--spatial-selected);
+  --hud-success: var(--spatial-success);
+  --hud-warning: var(--spatial-warning);
+  --hud-confirm: #187542;
+  --hud-confirm-hover: #126137;
+  --hud-photo-selected: color-mix(
+    in srgb,
+    var(--hud-confirm) 27%,
+    var(--hud-surface)
+  );
+  --hud-text-size: 12px;
+  --hud-detail-size: 11px;
+  --hud-panel-title-size: 14px;
+  --hud-page-title-size: 16px;
+  --hud-icon-size: 16px;
+  --hud-control-size: 32px;
+  --hud-row-size: 44px;
+  --hud-gap: 4px;
+  --hud-panel-padding: 10px;
+  --hud-control-radius: 6px;
+  --hud-panel-radius: 9px;
+  --hud-duration: 170ms;
+  --hud-ease: ease-out;
+}
+
+#flowSpatialWorkspace .hud-group,
+#flowSpatialWorkspace .hud-panel {
+  color: var(--hud-text);
+  background: var(--hud-surface);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-panel-radius);
+}
+
+#flowSpatialWorkspace .hud-group {
+  display: flex;
+  align-items: center;
+  padding: var(--hud-gap);
+  gap: var(--hud-gap);
+}
+
+#flowSpatialWorkspace .hud-panel {
+  padding: var(--hud-panel-padding);
+}
+
+#flowSpatialWorkspace .hud-control,
+#flowSpatialWorkspace .hud-field,
+#flowSpatialWorkspace .hud-header-select select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  min-height: var(--hud-control-size);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--hud-control-radius);
+  background: transparent;
+  color: var(--hud-text);
+  font: 550 var(--hud-text-size)/1.25 var(--spatial-font);
+  white-space: nowrap;
+  transition:
+    background-color var(--hud-duration) var(--hud-ease),
+    color var(--hud-duration) var(--hud-ease);
+}
+
+#flowSpatialWorkspace .hud-control[hidden],
+#flowSpatialWorkspace .hud-field[hidden] {
+  display: none !important;
+}
+
+#flowSpatialWorkspace :is(.hud-control, .hud-header-select select):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#flowSpatialWorkspace
+  :is(
+    .hud-control:not(:disabled),
+    .hud-header-select select:not(:disabled),
+    .hud-field
+  ):hover {
+  background: var(--hud-hover);
+}
+
+#flowSpatialWorkspace .hud-control:not(:disabled):active {
+  background: var(--hud-border);
+}
+
+#flowSpatialWorkspace
+  .hud-control:is(
+    [aria-pressed="true"],
+    [aria-expanded="true"],
+    .photo-guides-enabled
+  ),
+#flowSpatialWorkspace details[open] > .hud-control {
+  background: var(--hud-selected);
+  color: var(--hud-blue);
+}
+
+#flowSpatialWorkspace .hud-control:focus-visible,
+#flowSpatialWorkspace .hud-header-select select:focus-visible,
+#flowSpatialWorkspace .hud-field:has(:focus-visible) {
+  outline: 2px solid var(--hud-blue);
+  outline-offset: 1px;
+}
+
+#flowSpatialWorkspace .hud-icon-button {
+  width: var(--hud-control-size);
+  padding-inline: 0;
+}
+
+#flowSpatialWorkspace :is(.hud-control, .hud-field) > i {
+  flex: none;
+  font-size: var(--hud-icon-size);
+  line-height: 1;
+  margin: 0;
+}
+
+#flowSpatialWorkspace .hud-control,
+#flowSpatialWorkspace .hud-header-select select,
+#flowSpatialWorkspace .hud-field select {
+  cursor: pointer;
+}
+
+#flowSpatialWorkspace .hud-header-select .fa-chevron-down,
+#flowSpatialWorkspace :is(.hud-control, .hud-field) > .fa-chevron-down {
+  font-size: 9px;
+  color: var(--hud-muted);
+}
+
+.hud-tooltip {
+  position: fixed;
+  z-index: 2147483000;
+  pointer-events: none;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 5px 8px;
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-control-radius);
+  background: var(--hud-surface);
+  color: var(--hud-text);
+  font: 550 var(--hud-detail-size)/1.35 var(--spatial-font);
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 7px #0002;
+}
+
+#flowSpatialWorkspace .top {
+  position: relative;
+  align-items: center;
+  min-height: 48px;
+  gap: 8px;
+  padding: 5px var(--hud-inset);
+}
+
+#flowSpatialWorkspace .app {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#flowSpatialWorkspace .top .brand strong {
+  font-size: var(--hud-page-title-size);
+}
+
+#flowSpatialWorkspace .model-context {
+  order: 0;
+  flex: 1 1 280px;
+  gap: 6px;
+}
+
+#flowSpatialWorkspace .hud-header-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+#flowSpatialWorkspace .model-context .hud-header-select {
+  position: relative;
+  min-width: 0;
+  max-width: 230px;
+}
+
+#flowSpatialWorkspace .model-context .hud-header-select:first-child {
+  max-width: 400px;
+}
+
+#flowSpatialWorkspace .hud-header-select select {
+  display: block;
+  width: 100%;
+  appearance: none;
+  padding-inline-end: 25px;
+  background: var(--hud-hover);
+  text-overflow: ellipsis;
+}
+
+#flowSpatialWorkspace .hud-header-select > i {
+  position: absolute;
+  inset: 50% 9px auto auto;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+#flowSpatialWorkspace .model-upload-notice {
+  top: calc(100% + var(--hud-panel-top));
+  max-width: calc(100% - 28px);
+  color: var(--hud-success);
+  pointer-events: none;
+}
+
+#flowSpatialWorkspace .map-open .photo-central-launch {
+  display: none;
+}
+
+#flowSpatialWorkspace .spatial-view-switch {
+  padding: 2px;
+  gap: 2px;
+}
+
+#flowSpatialWorkspace .spatial-view-switch .btn[aria-pressed="true"] {
+  background: var(--hud-selected);
+  color: var(--hud-blue);
+}
+
+#flowSpatialWorkspace .photo-launch {
+  inset: var(--hud-inset) auto auto var(--hud-inset);
+}
+
+#flowSpatialWorkspace .photo-launch .hud-modes {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  gap: var(--hud-gap);
+  border: 0;
+  background: none;
+}
+
+#flowSpatialWorkspace .photo-trigger:not([hidden]) {
+  min-width: var(--hud-control-size);
+}
+
+#flowSpatialWorkspace .photo-trigger[aria-pressed="true"] {
+  background: var(--hud-photo-selected);
+  color: var(--hud-success);
+  box-shadow: none;
+}
+
+#flowSpatialWorkspace .photo-launch .hud-divider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--hud-border);
+}
+
+#flowSpatialWorkspace .photo-launch:has(.photo-trigger[hidden]) .hud-divider {
+  display: none;
+}
+
+#flowSpatialWorkspace .viewtools {
+  inset: var(--hud-inset) var(--hud-inset) auto auto;
+  gap: var(--hud-gap);
+}
+
+#flowSpatialWorkspace .viewtools > .hud-control {
+  min-height: var(--hud-control-size);
+  padding: 0;
+  border: 0;
+}
+
+#flowSpatialWorkspace .solar-enabled .viewtools > [aria-controls="solarPanel"] {
+  color: var(--hud-blue);
+}
+
+#flowSpatialWorkspace .hud-menu > button {
+  min-height: var(--hud-control-size);
+  font-size: var(--hud-text-size);
+}
+
+#flowSpatialWorkspace .photo-actions {
+  bottom: 22px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  font-size: var(--hud-text-size);
+  box-shadow: 0 2px 8px #0002;
+}
+
+#flowSpatialWorkspace .photo-quick,
+.photo-values,
+.photo-quick-tools,
+.photo-save-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hud-gap);
+  min-width: 0;
+}
+
+#flowSpatialWorkspace .photo-quick .hud-field {
+  gap: 4px;
+  padding-inline: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+#flowSpatialWorkspace .hud-field :is(i, .hud-unit) {
+  color: var(--hud-muted);
+}
+
+#flowSpatialWorkspace .hud-field .hud-unit {
+  font-size: var(--hud-detail-size);
+}
+
+#flowSpatialWorkspace .hud-field :is(input, select) {
+  height: var(--hud-control-size);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+
+#flowSpatialWorkspace .hud-field input[type="number"] {
+  width: 6ch;
+  text-align: end;
+}
+
+#flowSpatialWorkspace .hud-field input[data-field="focal"] {
+  width: 5ch;
+}
+
+#flowSpatialWorkspace .hud-field input[type="time"] {
+  width: 82px;
+}
+
+#flowSpatialWorkspace .hud-field select {
+  appearance: none;
+  text-overflow: ellipsis;
+}
+
+#flowSpatialWorkspace .hud-field select[data-field="ratio"] {
+  field-sizing: content;
+}
+
+#flowSpatialWorkspace .hud-field select option {
+  background: var(--hud-surface);
+  color: var(--hud-text);
+}
+
+#flowSpatialWorkspace .photo-image {
+  flex: 0 1 auto;
+  max-width: 152px;
+}
+
+#flowSpatialWorkspace .hud-field > .fa-chevron-down {
+  pointer-events: none;
+}
+
+#flowSpatialWorkspace .photo-actions .hud-confirm {
+  background: var(--hud-confirm);
+  color: #fff;
+  font-weight: 650;
+}
+
+#flowSpatialWorkspace
+  .photo-actions
+  .hud-confirm:not(:disabled):is(:hover, :active) {
+  background: var(--hud-confirm-hover);
+}
+
+#flowSpatialWorkspace .photo-actions .hud-confirm i {
+  font-size: 14px;
+}
+
+#flowSpatialWorkspace :is(.photo-controls, .photo-guides) {
+  right: var(--hud-inset);
+  bottom: calc(var(--photo-bar-height, 42px) + 26px);
+  padding: var(--hud-panel-padding);
+  background: var(--hud-surface);
+  border-color: var(--hud-border);
+  border-radius: var(--hud-panel-radius);
+  box-shadow: 0 2px 8px #0002;
+  font-size: var(--hud-text-size);
+}
+
+#flowSpatialWorkspace :is(.photo-controls, .photo-guides) legend {
+  font-size: var(--hud-panel-title-size);
+}
+
+#flowSpatialWorkspace .photo-layer {
+  transition: display var(--hud-duration) allow-discrete;
+}
+
+#flowSpatialWorkspace .photo-layer[hidden] > :not(.photo-actions) {
+  visibility: hidden;
+}
+
+#flowSpatialWorkspace .photo-actions,
+#flowSpatialWorkspace
+  :is(.photo-controls, .photo-guides, .photo-central, .hud-menu) {
+  transition:
+    opacity var(--hud-duration) var(--hud-ease),
+    translate var(--hud-duration) var(--hud-ease),
+    display var(--hud-duration) allow-discrete,
+    content-visibility var(--hud-duration) allow-discrete;
+}
+
+#flowSpatialWorkspace .photo-layer[hidden] .photo-actions,
+#flowSpatialWorkspace
+  :is(.photo-controls, .photo-guides, .photo-central)[hidden],
+#flowSpatialWorkspace .hud-more:not([open]) .hud-menu {
+  opacity: 0;
+  translate: 0 5px;
+  pointer-events: none;
+}
+
+@starting-style {
+  #flowSpatialWorkspace .photo-actions,
+  #flowSpatialWorkspace
+    :is(.photo-controls, .photo-guides, .photo-central, .hud-menu) {
+    opacity: 0;
+    translate: 0 5px;
+  }
+}
+
+@container (min-width: 820px) {
+  .photo-quick-tools,
+  .photo-save-tools {
+    border-inline-start: 1px solid var(--hud-border);
+    padding-inline-start: 4px;
+  }
+}
+
+@container (max-width: 670px) {
+  #flowSpatialWorkspace .top {
+    padding-inline: 8px;
+  }
+
+  #flowSpatialWorkspace .model-context {
+    flex: 1 1 100%;
+  }
+
+  #flowSpatialWorkspace .hud-header-tools {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+    margin-inline-end: auto;
+  }
+
+  #flowSpatialWorkspace .layout {
+    --hud-panel-top: 56px;
+  }
+
+  #flowSpatialWorkspace .model-upload-notice {
+    top: calc(100% + 56px);
+  }
+
+  .photo-values {
+    display: contents;
+  }
+
+  .photo-save-tools {
+    flex-basis: 100%;
+  }
+}
+
+@container (max-width: 325px) {
+  #flowSpatialWorkspace .hud-header-tools {
+    gap: 4px;
+  }
+
+  #flowSpatialWorkspace .photo-central-launch {
+    font-size: var(--hud-detail-size);
+    padding-inline: 4px;
+    gap: 4px;
+  }
+
+  #flowSpatialWorkspace .photo-central-launch > i:first-child {
+    font-size: 14px;
+  }
+
+  #flowSpatialWorkspace .photo-image {
+    max-width: 100px;
+  }
+
+  #flowSpatialWorkspace .viewtools {
+    top: calc(2 * var(--hud-inset) + 42px);
+  }
+
+  #flowSpatialWorkspace .layout {
+    --hud-panel-top: 102px;
+  }
+
+  #flowSpatialWorkspace .model-upload-notice {
+    top: calc(100% + 102px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-spatial-page {
+    --hud-duration: 0ms;
+  }
+}

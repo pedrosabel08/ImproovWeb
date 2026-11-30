@@ -1,4 +1,5 @@
 import { dialNorth, normalizeNorth } from "./north-direction.js";
+import { hudTool } from "./viewer-hud.js?v=20261125-hud";
 const formatNorth = (value) =>
   value == null ? "Não definido" : value.toFixed(1) + "°";
 
@@ -10,10 +11,11 @@ export class EmpreendimentoSpatialSettings {
     this.button = document.createElement("button");
     this.button.type = "button";
     this.button.className = "btn spatial-button";
-    this.button.textContent = "⚙ Configurações espaciais";
+    hudTool(this.button, "compass", "Configurações espaciais");
+    this.button.setAttribute("aria-haspopup", "dialog");
     this.button.disabled = true;
     this.button.hidden = true;
-    bridge.context.after(this.button);
+    bridge.headerTools.prepend(this.button);
     this.button.addEventListener("click", () => this.open());
     this.dialog = document.createElement("dialog");
     this.dialog.className = "link-dialog spatial-dialog";

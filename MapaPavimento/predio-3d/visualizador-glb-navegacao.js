@@ -1,13 +1,14 @@
 import { createViewerGlass } from "./viewer-glass.js?v=20261030-hdri";
-import { setupExploration } from "./exploration-mode.js?v=9";
-import { PhotoStudio } from "./photo-studio.js";
-import { PhotoLibrary } from "./photo-library.js";
-import { PhotoReview, renderPhoto } from "./photo-review.js";
+import { setupExploration } from "./exploration-mode.js?v=20261125-hud";
+import { PhotoStudio } from "./photo-studio.js?v=20261125-hud";
+import { PhotoLibrary } from "./photo-library.js?v=20261125-central";
+import { hudTool, setupHudTooltips } from "./viewer-hud.js?v=20261125-hud";
+import { renderPhoto } from "./photo-review.js?v=20261125-angle-flow";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createModelLoader } from "./model-loader.js";
 import { hideExcludedObjects } from "./model-scene.js?v=20261030";
-import { EmpreendimentoMapBridge } from "./empreendimento-map-bridge.js?v=20261124-hud";
+import { EmpreendimentoMapBridge } from "./empreendimento-map-bridge.js?v=20261125-hud";
 import { NorthIndicator } from "./north-indicator.js?v=20261113-explore";
 import { SolarLighting } from "./solar-lighting.js?v=20261124-photo";
 import { solarOpaqueMaterial } from "./solar-ray-tracer.js?v=20261016-alpha-glass";
@@ -90,8 +91,16 @@ function toggleSidebar(side, label, desired = null) {
   const collapsed = desired ?? !sidebar.classList.contains("is-collapsed");
   if (!collapsed) {
     const other = side === "left" ? "right" : "left";
-    if (!document.querySelector(`.side.${other}`).classList.contains("is-collapsed"))
-      toggleSidebar(other, other === "left" ? "Pavimentos" : "Hub de Inspeção", true);
+    if (
+      !document
+        .querySelector(`.side.${other}`)
+        .classList.contains("is-collapsed")
+    )
+      toggleSidebar(
+        other,
+        other === "left" ? "Pavimentos" : "Hub de Inspeção",
+        true,
+      );
   }
   sidebar.classList.toggle("is-collapsed", collapsed);
   document
@@ -105,7 +114,9 @@ function toggleSidebar(side, label, desired = null) {
   );
   button.title = button.getAttribute("aria-label");
   button.textContent = (side === "left") !== collapsed ? "‹" : "›";
-  document.querySelector(`[data-open-side="${side}"]`)?.setAttribute("aria-expanded", String(!collapsed));
+  document
+    .querySelector(`[data-open-side="${side}"]`)
+    ?.setAttribute("aria-expanded", String(!collapsed));
 }
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
@@ -264,7 +275,6 @@ let northDefining = false,
 let exploration = null;
 let photo = null;
 let photoLibrary = null;
-let photoReview = null;
 let restorePersonScene = null;
 const northIndicator = new NorthIndicator(
   scene,
@@ -1968,6 +1978,8 @@ exploration = setupExploration({
       wasVisible(mesh) ? basePersonMaterial(mesh) : null,
   }),
   getFloor: () => activeFloor || viewerState.selectedFloor,
+  onModeRequest: (mode) =>
+    photo?.active ? photo.selectNavigation(mode) : exploration.selectMode(mode),
   getFlightSource: () => ({
     model: modelRoot,
     bounds: geoEnvironment.bounds,
@@ -1993,13 +2005,13 @@ exploration = setupExploration({
       toggleSidebar("right", "Hub de Inspeção", true);
       clearVisualHighlights();
       if (mode === "josh") restorePersonScene = openPersonScene();
-      solarLighting.setExplorerPosition(position);
     } else {
-      solarLighting.setExplorerPosition(null);
       restorePersonScene?.();
       restorePersonScene = null;
       refreshHighlights();
     }
+    if (photo?.active) photo.navigationSunPosition = position;
+    else solarLighting.setExplorerPosition(position);
     resizeViewport();
     if (!position && mode === "seagull") updateAerialZoomLimit();
   },
@@ -2050,16 +2062,36 @@ function openPersonScene() {
   };
 }
 if ($("flowSpatialWorkspace")) {
-  photo = new PhotoStudio({ viewport, exploration, solar: solarLighting,
-    model: () => modelRoot, floor: () => activeFloor?.id || viewerState.selectedFloor?.id || null,
-    reference: () => ({ config: geoEnvironment.config && {...geoEnvironment.config},
-      environmentToScene: geoEnvironment.group?.matrixWorld.toArray() ?? null }) });
+  photo = new PhotoStudio({
+    viewport,
+    exploration,
+    solar: solarLighting,
+    orbitalCamera: () => camera,
+    orbitalTarget: () => controls.target,
+    setOrbitEnabled: (value) => {
+      controls.enabled =
+        value && !mapVisible && !northDefining && !exploration.engaged;
+    },
+    model: () => modelRoot,
+    floor: () => activeFloor?.id || viewerState.selectedFloor?.id || null,
+    reference: () => ({
+      config: geoEnvironment.config && { ...geoEnvironment.config },
+      environmentToScene: geoEnvironment.group?.matrixWorld.toArray() ?? null,
+    }),
+  });
   const launcher = document.createElement("div");
-  launcher.className = "photo-launch";
+  launcher.className = "photo-launch hud-group";
+  launcher.setAttribute("role", "group");
+  launcher.setAttribute("aria-label", "Navegação e fotografia");
+  const divider = document.createElement("span");
+  divider.className = "hud-divider";
+  divider.setAttribute("aria-hidden", "true");
   viewport.append(launcher);
-  launcher.append(viewport.querySelector(".hud-modes"), photo.trigger);
+  launcher.append(viewport.querySelector(".hud-modes"), divider, photo.trigger);
   const setPhotoControls = (value) => {
-    for (const el of document.querySelectorAll(".top,.hud-modes,.side,.viewtools,.floor-popover,.person-camera-controls,.exploration-pad"))
+    for (const el of document.querySelectorAll(
+      ".side,.viewtools,.floor-popover,.person-camera-controls,.exploration-pad",
+    ))
       el.inert = value;
   };
   photo.listeners.addEventListener("enter", () => setPhotoControls(true));
@@ -2067,6 +2099,7 @@ if ($("flowSpatialWorkspace")) {
 }
 (function animate(now = performance.now()) {
   requestAnimationFrame(animate);
+  exploration.syncModeAvailability();
   const explorerCamera = photo?.tick(now) || exploration.update(now);
   $("backToProject").disabled =
     measurements.active || northDefining || !!mapBridge?.busy;
@@ -2081,14 +2114,18 @@ if ($("flowSpatialWorkspace")) {
       !exploration.engaged,
   );
   if (!mapVisible) {
-    if (!transitioning && !northDefining && !exploration.flying && !explorerCamera)
+    if (
+      !transitioning &&
+      !northDefining &&
+      !exploration.flying &&
+      !explorerCamera
+    )
       controls.update();
     northIndicator.update(explorerCamera || camera);
     solarLighting.update(explorerCamera || camera, now);
     geoEnvironment.update(now);
     viewerEnvironment.tick();
     measurements.update(explorerCamera || camera);
-    photoReview?.update(camera);
     if (lightingDiagnostic) {
       lightingDiagnostic.render(
         explorerCamera || camera,
@@ -2129,6 +2166,12 @@ if (params.has("src") && !params.has("obra_id")) {
   mapBridge = new EmpreendimentoMapBridge({
     prefetchSpatial: geoEnvironment.serverCache && !geoEnvironment.surfaceDebug,
     loadModel: loadUrl,
+    modelReady: () => {
+      photoLibrary?.invalidate();
+      photoLibrary
+        ?.onModel()
+        .catch((error) => FlowAlert.error({ message: error.message }));
+    },
     clearModel,
     enterFloor,
     findFloor: (id) => floors.find((floor) => floor.id === id),
@@ -2178,35 +2221,80 @@ if (params.has("src") && !params.has("obra_id")) {
       },
     },
   });
+  if (photo)
+    photoLibrary = new PhotoLibrary(
+      photo,
+      mapBridge,
+      async (state) => {
+        if (
+          photo.active &&
+          photo.sourceMode === state.source &&
+          photo.floor() === state.floor
+        )
+          return;
+        if (photo.active) await photo.exit(true);
+        exploration.stop();
+        if (viewport.dataset.geoState === "loading") {
+          const root = modelRoot;
+          await new Promise((resolve, reject) => {
+            const observer = new MutationObserver(() => {
+              if (viewport.dataset.geoState === "loading" && modelRoot === root)
+                return;
+              observer.disconnect();
+              clearTimeout(deadline);
+              resolve();
+            });
+            const deadline = setTimeout(() => {
+              observer.disconnect();
+              reject(
+                new Error(
+                  "O entorno ainda está carregando. Abra o enquadramento novamente quando a navegação estiver disponível.",
+                ),
+              );
+            }, 30000);
+            observer.observe(viewport, {
+              attributes: true,
+              attributeFilter: ["data-geo-state"],
+            });
+          });
+          if (modelRoot !== root)
+            throw new Error("O modelo mudou durante a abertura da fotografia.");
+        }
+        const floor = floors.find((item) => item.id === state.floor);
+        if (floor) await focusFloor(floor);
+        else if (activeFloor || viewerState.selectedFloor)
+          await resetBuildingView();
+        const anchor = state.anchor && {
+          ...state.anchor,
+          position: new THREE.Vector3().fromArray(state.anchor.position),
+        };
+        await exploration.selectMode(state.source, anchor);
+        if (!photo.enter())
+          throw new Error(
+            "A posição de navegação está indisponível. Posicione a câmera neste modelo e abra o enquadramento novamente.",
+          );
+      },
+      () =>
+        renderPhoto({
+          studio: photo,
+          renderer,
+          scene,
+          helpers: [
+            axes,
+            grid,
+            northIndicator.group,
+            northIndicator.environment,
+            measurements.group,
+            solarLighting.projection.root,
+            solarLighting.marker,
+            ...highlightHelpers,
+          ],
+          credits: [geoEnvironment.attribution, geoEnvironment.demAttribution]
+            .filter((a) => !a.hidden)
+            .map((a) => a.textContent),
+        }),
+    );
   mapBridge.start();
-  if (photo) photoLibrary = new PhotoLibrary(photo,mapBridge,async (state) => {
-    if (photo.active && photo.sourceMode === state.source && photo.floor() === state.floor) return;
-    if (photo.active) await photo.exit(true);
-    exploration.stop();
-    if (viewport.dataset.geoState === "loading") {
-      const root = modelRoot;
-      await new Promise((resolve,reject) => {
-        const observer = new MutationObserver(() => {
-          if (viewport.dataset.geoState === "loading" && modelRoot === root) return;
-          observer.disconnect();
-          clearTimeout(deadline);
-          resolve();
-        });
-        const deadline = setTimeout(() => {
-          observer.disconnect();
-          reject(new Error("O entorno ainda está carregando. Abra o enquadramento novamente quando a navegação estiver disponível."));
-        },30000);
-        observer.observe(viewport, {attributes:true,attributeFilter:["data-geo-state"]});
-      });
-      if (modelRoot !== root) throw new Error("O modelo mudou durante a abertura da fotografia.");
-    }
-    const floor = floors.find(item => item.id === state.floor);
-    if (floor) await focusFloor(floor);
-    else if (activeFloor || viewerState.selectedFloor) await resetBuildingView();
-    const anchor = state.anchor && {...state.anchor,position:new THREE.Vector3().fromArray(state.anchor.position)};
-    await exploration.selectMode(state.source,anchor);
-    if (!photo.enter()) throw new Error("A posição de navegação está indisponível. Posicione a câmera neste modelo e abra o enquadramento novamente.");
-  });
 }
 
 // ViewCube: ações acessíveis com o mesmo enquadramento e transição da navegação.
@@ -2261,7 +2349,7 @@ for (const [label, direction, up = [0, 1, 0]] of cubeViews) {
 const toolsBar = viewport.querySelector(".viewtools");
 const more = document.createElement("details");
 more.className = "hud-more";
-more.innerHTML = `<summary class="btn" aria-label="Mais ferramentas" title="Mais ferramentas"><i class="fa-solid fa-sliders" aria-hidden="true"></i></summary>
+more.innerHTML = `<summary class="btn">Configurações</summary>
   <div class="hud-menu">
     <button type="button" data-open-side="left" aria-controls="leftSidebar" aria-expanded="false">Pavimentos</button>
     <button type="button" data-open-side="right" aria-controls="rightSidebar" aria-expanded="false">Inspeção e medição</button>
@@ -2271,7 +2359,7 @@ const menu = more.querySelector(".hud-menu");
 menu.append($("axes"), $("grid"), viewCube);
 const solarShortcut = document.createElement("button");
 solarShortcut.type = "button";
-solarShortcut.innerHTML = '<i class="fa-regular fa-sun" aria-hidden="true"></i> Sol';
+solarShortcut.textContent = "Sol";
 solarShortcut.setAttribute("aria-controls", "solarPanel");
 more.before(solarShortcut);
 solarShortcut.addEventListener("click", () => {
@@ -2280,15 +2368,23 @@ solarShortcut.addEventListener("click", () => {
 });
 function openSide(side) {
   more.open = false;
-  toggleSidebar(side, side === "left" ? "Pavimentos" : "Hub de Inspeção", false);
-  $(side + "Sidebar").querySelector(".sidebar-toggle").focus({ preventScroll: true });
+  toggleSidebar(
+    side,
+    side === "left" ? "Pavimentos" : "Hub de Inspeção",
+    false,
+  );
+  $(side + "Sidebar")
+    .querySelector(".sidebar-toggle")
+    .focus({ preventScroll: true });
 }
 for (const item of menu.querySelectorAll("[data-open-side]"))
   item.addEventListener("click", () => {
     if (item.dataset.openSide === "right") measurements.inspectButton.click();
     openSide(item.dataset.openSide);
   });
-measurements.inspector.addEventListener("inspection-focus", () => openSide("right"));
+measurements.inspector.addEventListener("inspection-focus", () =>
+  openSide("right"),
+);
 document.addEventListener("pointerdown", (event) => {
   if (more.open && !more.contains(event.target)) more.open = false;
 });
@@ -2298,31 +2394,40 @@ more.addEventListener("keydown", (event) => {
   more.querySelector("summary").focus();
   event.stopPropagation();
 });
-viewCube.addEventListener("click", () => { more.open = false; });
-if (photoLibrary) photoReview = new PhotoReview(photoLibrary,{
-  capture: () => renderPhoto({studio:photo,renderer,scene,
-    helpers:[axes,grid,northIndicator.group,northIndicator.environment,measurements.group,solarLighting.projection.root,solarLighting.marker,...highlightHelpers],
-    credits:[geoEnvironment.attribution,geoEnvironment.demAttribution].filter(a=>!a.hidden).map(a=>a.textContent)}),
-  flyTo: (state) => {
-    const world=modelRoot.matrixWorld.clone().multiply(new THREE.Matrix4().fromArray(state.local));
-    const position=new THREE.Vector3().setFromMatrixPosition(world);
-    return transitionCamera({position,target:new THREE.Vector3(0,0,-6).applyMatrix4(world),
-      up:new THREE.Vector3(0,1,0),height:Math.max(4,Math.tan(state.fov*Math.PI/360)*12),top:false});
-  }
+viewCube.addEventListener("click", () => {
+  more.open = false;
 });
 const floorSide = $("leftSidebar");
 floorSide.querySelector(".head").after($("floorSwitcher"));
 if (mapBridge) {
   $("rightSidebar").append($("status"));
   $("status").setAttribute("role", "status");
-  for (const [element, icon] of [
-    [$("fit"), "expand"], [textureToggle, "layer-group"],
-    [mapBridge.buildingButton, "cube"], [mapBridge.mapButton, "map"],
-    [mapBridge.uploader.historyButton, "clone"],
-  ]) {
-    const glyph = document.createElement("i");
-    glyph.className = `fa-solid fa-${icon}`;
-    glyph.setAttribute("aria-hidden", "true");
-    element.prepend(glyph);
-  }
+  toolsBar.classList.add("hud-group");
+  toolsBar.setAttribute("role", "group");
+  toolsBar.setAttribute("aria-label", "Visualização 3D");
+  hudTool($("fit"), "expand", "Enquadrar");
+  hudTool(textureToggle, "layer-group", "Texturas", "Texturas do terreno");
+  hudTool(solarShortcut, "sun", "Sol", "Configurações do sol");
+  hudTool(
+    more.querySelector("summary"),
+    "sliders",
+    "Configurações de visualização",
+  );
+  menu.classList.add("hud-panel");
+  const inspector = measurements.inspector;
+  const syncSolarShortcut = () => {
+    solarShortcut.setAttribute(
+      "aria-expanded",
+      String(
+        inspector.dataset.section === "solar" &&
+          !inspector.classList.contains("is-collapsed"),
+      ),
+    );
+  };
+  syncSolarShortcut();
+  new MutationObserver(syncSolarShortcut).observe(inspector, {
+    attributes: true,
+    attributeFilter: ["data-section", "class"],
+  });
+  setupHudTooltips($("flowSpatialWorkspace"));
 }

@@ -1,5 +1,6 @@
-import { EmpreendimentoSpatialSettings } from "./empreendimento-spatial-settings.js?v=20261110-bootstrap-v1";
-import { ModelUpload } from "./model-upload.js?v=20261124-hud";
+import { EmpreendimentoSpatialSettings } from "./empreendimento-spatial-settings.js?v=20261125-hud";
+import { ModelUpload } from "./model-upload.js?v=20261125-hud";
+import { hudIcon, hudTool } from "./viewer-hud.js?v=20261125-hud";
 
 const apiUrl = new URL("../api.php", import.meta.url);
 const mapUrl = new URL("../index.php", import.meta.url);
@@ -53,20 +54,21 @@ export class EmpreendimentoMapBridge {
     this.layout = document.querySelector(".layout");
     this.background = [...this.layout.children];
     this.context = el("div", undefined, "model-context");
-    const workLabel = el("label", "Obra"),
-      modelLabel = el("label", "Modelo 3D");
+    const workLabel = el("label", undefined, "hud-header-select"),
+      modelLabel = el("label", undefined, "hud-header-select");
     this.workSelect = el("select");
     this.workSelect.id = "obra3d";
+    this.workSelect.setAttribute("aria-label", "Obra");
     this.modelSelect = el("select");
     this.modelSelect.id = "modelo3d";
-    workLabel.append(this.workSelect);
-    modelLabel.append(this.modelSelect);
+    this.modelSelect.setAttribute("aria-label", "Modelo 3D");
+    workLabel.append(this.workSelect, hudIcon("chevron-down"));
+    modelLabel.append(this.modelSelect, hudIcon("chevron-down"));
     modelLabel.hidden = true;
     this.modelLabel = modelLabel;
     this.context.append(workLabel, modelLabel);
-    document
-      .querySelector(".top")
-      .insertBefore(this.context, document.getElementById("status"));
+    this.headerTools = el("div", undefined, "hud-header-tools");
+    document.getElementById("status").before(this.context, this.headerTools);
     this.workSelect.addEventListener("change", () => {
       this.photoVersion = null;
       this.obraId = Number(this.workSelect.value);
@@ -82,7 +84,7 @@ export class EmpreendimentoMapBridge {
         if (!signal.aborted) this.showFailure(error);
       });
     });
-    this.viewSwitch = el("nav", undefined, "spatial-view-switch");
+    this.viewSwitch = el("nav", undefined, "spatial-view-switch hud-group");
     this.viewSwitch.setAttribute(
       "aria-label",
       "Visualização do empreendimento",
@@ -91,13 +93,23 @@ export class EmpreendimentoMapBridge {
     this.mapButton = action("Mapa arquitetônico", () => {
       if (this.currentFloor) this.openMap(this.currentFloor);
     });
+    hudTool(this.buildingButton, "cube", "Prédio 3D");
+    hudTool(this.mapButton, "map", "Mapa arquitetônico");
     this.buildingButton.setAttribute("aria-pressed", "true");
     this.mapButton.setAttribute("aria-pressed", "false");
     this.mapButton.disabled = true;
     this.viewSwitch.append(this.buildingButton, this.mapButton);
-    document
-      .querySelector(".top")
-      .insertBefore(this.viewSwitch, document.getElementById("status"));
+    this.headerTools.append(this.viewSwitch);
+    const refreshLabel = (event) => {
+      const select = event.target;
+      select.dataset.hudTip = select.selectedOptions[0]?.textContent || "";
+    };
+    this.context.addEventListener("pointerover", (event) => {
+      if (event.target.matches("select")) refreshLabel(event);
+    });
+    this.context.addEventListener("focusin", (event) => {
+      if (event.target.matches("select")) refreshLabel(event);
+    });
 
     this.dialog = el("dialog", undefined, "link-dialog");
     this.dialog.id = "linkFloorDialog";
@@ -292,10 +304,15 @@ export class EmpreendimentoMapBridge {
   }
 
   async refreshContext(signal) {
-    const data = await this.api("modelo_3d_contexto", {
-      modelo_id: this.modelId,
-      ...(this.photoVersion ? {versao_id:this.photoVersion} : {}),
-    }, "GET", signal);
+    const data = await this.api(
+      "modelo_3d_contexto",
+      {
+        modelo_id: this.modelId,
+        ...(this.photoVersion ? { versao_id: this.photoVersion } : {}),
+      },
+      "GET",
+      signal,
+    );
     signal?.throwIfAborted();
     this.model = data.modelo;
     this.subtypes = data.subtipos;
@@ -321,9 +338,14 @@ export class EmpreendimentoMapBridge {
         for (const model of this.models.filter(
           (model) => model.id !== this.modelId,
         )) {
-          const candidate = await this.api("modelo_3d_contexto", {
-            modelo_id: model.id,
-          }, "GET", signal);
+          const candidate = await this.api(
+            "modelo_3d_contexto",
+            {
+              modelo_id: model.id,
+            },
+            "GET",
+            signal,
+          );
           signal.throwIfAborted();
           if (
             !candidate.vinculos.some(
@@ -340,11 +362,17 @@ export class EmpreendimentoMapBridge {
       const model = this.hooks.loadModel(data.modelo.src, this.obraId, signal);
       // Read the alignment inputs early, but apply them after installing the model.
       const spatial = this.hooks.prefetchSpatial
-        ? this.api("espacial_configuracao", {}, "GET", signal).then(data => ({ data }), error => ({ error }))
+        ? this.api("espacial_configuracao", {}, "GET", signal).then(
+            (data) => ({ data }),
+            (error) => ({ error }),
+          )
         : null;
       // Give the context and asset requests priority over the selector lists.
       const navigation = loadNavigation
-        ? this.loadNavigation(signal).then(() => ({}), error => ({ error }))
+        ? this.loadNavigation(signal).then(
+            () => ({}),
+            (error) => ({ error }),
+          )
         : null;
       await model;
       signal.throwIfAborted();
@@ -376,6 +404,7 @@ export class EmpreendimentoMapBridge {
         const { error } = await navigation;
         if (error) throw error;
       }
+      this.hooks.modelReady?.();
     } finally {
       if (releaseBusy && !signal.aborted) this.setBusy(false);
     }

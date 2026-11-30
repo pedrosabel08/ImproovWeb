@@ -3,8 +3,18 @@ require_once __DIR__ . '/../config/session_bootstrap.php';
 // inclui conexao central (mantém compatibilidade com PDO local abaixo)
 include_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/ws_notify.php';
+require_once __DIR__ . '/../helpers/enquadramento_3d_revisao.php';
+require_once __DIR__ . '/../conexaoMain.php';
 
 header('Content-Type: application/json');
+if (($_SESSION['logado'] ?? false)!==true) {
+    http_response_code(401);
+    exit(json_encode(['error'=>'Sua sessão expirou.']));
+}
+if ($_SERVER['REQUEST_METHOD']!=='POST' || !flow_angulo_csrf($_SESSION)) {
+    http_response_code($_SERVER['REQUEST_METHOD']==='POST' ? 403 : 405);
+    exit(json_encode(['error'=>'Atualize a página e tente novamente.']));
+}
 
 // A conexao PDO usa a mesma configuracao central carregada pelo conexao.php da raiz.
 
@@ -28,6 +38,28 @@ $indice_envio_forcado = isset($_POST['indice_envio']) ? (int)$_POST['indice_envi
 if (!$funcao_imagem_id) {
     echo json_encode(["error" => "ID da função inválido."]);
     exit;
+}
+
+$angle = mp_row($conn,"SELECT f.imagem_id,i.obra_id FROM funcao_imagem f
+    JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=f.imagem_id
+    JOIN status_imagem s ON s.idstatus=i.status_id
+    WHERE f.idfuncao_imagem=? AND f.funcao_id=4 AND s.nome_status='P00'",'i',[(int)$funcao_imagem_id]);
+if ($angle) {
+    try {
+        mp_require_obra($conn,(int)$angle['obra_id']);
+        $result = enq_submit($conn,(int)$angle['obra_id'],(int)($_SESSION['idcolaborador']??0),[
+            'imagem_id'=>(int)$angle['imagem_id'],'enquadramentos'=>[],'chave'=>$_POST['chave']??'',
+        ],enq_toon_uploads($_FILES['imagens']??null));
+        if (empty($result['repetido'])) notifyFlowReviewUpdate($conn,'media.created',[
+            'funcao_imagem_id'=>$result['tarefa'],'historico_ids'=>$result['historicos'],'indice_envio'=>$result['indice_envio'],
+        ]);
+        exit(json_encode(['success'=>'Imagens enviadas para aprovação.','imagens'=>[]]+$result));
+    } catch (Throwable $error) {
+        $code = $error instanceof InvalidArgumentException ? 422 : (int)$error->getCode();
+        if (!in_array($code,[403,404,409,422,503],true)) $code=500;
+        http_response_code($code);
+        exit(json_encode(['error'=>$code===500?'Não foi possível enviar as imagens.':$error->getMessage()]));
+    }
 }
 
 // Mantém o mesmo índice de envio quando informado (botão +), senão cria novo envio

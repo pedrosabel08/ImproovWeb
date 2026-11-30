@@ -29,6 +29,9 @@ final class FlowReviewEventFactory
             'escolhido' => 'review.angulo.escolhido',
             'escolhido_com_ajustes' => 'review.angulo.escolhido_com_ajustes',
             'ajustes' => 'review.angulo.ajuste_solicitado',
+            'troca' => 'review.angulo.trocado',
+            'reabertura' => 'review.angulo.p00_reaberto',
+            'enviado' => 'review.angulo.enviado',
         ];
         $decision = (string) ($context['decisao'] ?? '');
         $eventType = $map[$decision] ?? 'review.angulo.ajuste_solicitado';

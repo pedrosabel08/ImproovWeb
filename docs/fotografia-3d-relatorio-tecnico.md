@@ -1,5 +1,7 @@
 # Fotografia arquitetônica no Flow
 
+Este relatório documenta a primeira entrega de fotografia. Para o ciclo integrado de Salvar ângulo, envios e escolha, consultar o [relatório da reformulação do Prédio 3D](predio-3d/08-relatorio-implementacao-final.md). As métricas abaixo pertencem à implementação anterior.
+
 ## Entrega funcional
 
 - A HUD concentra obra, modelo, versões, configurações espaciais e mapa no cabeçalho. Orbital, Caminhada e Voo compartilham a viewport e mantêm os controles correspondentes ao modo ativo.
@@ -14,15 +16,15 @@
 
 O render da captura usa a câmera calculada para o recorte, sem grade, eixos, guias, marcadores, auxiliares de sol ou avatares. A captura mantém as atribuições exibidas para os dados geográficos. O canvas que recebe o JPEG é reduzido após a codificação.
 
-| Fotografia | Ação |
-|---|---|
-| F | Abrir a ferramenta durante Caminhada ou Voo |
-| W / A / S / D | Deslocar no plano horizontal |
-| Q / E | Baixar / elevar |
-| Setas | Girar e inclinar |
-| Arrastar | Ajustar direção e inclinação |
-| H | Alternar a prévia limpa |
-| Esc | Sair e confirmar descarte quando houver alterações pendentes |
+| Fotografia    | Ação                                                         |
+| ------------- | ------------------------------------------------------------ |
+| F             | Abrir a ferramenta durante Caminhada ou Voo                  |
+| W / A / S / D | Deslocar no plano horizontal                                 |
+| Q / E         | Baixar / elevar                                              |
+| Setas         | Girar e inclinar                                             |
+| Arrastar      | Ajustar direção e inclinação                                 |
+| H             | Alternar a prévia limpa                                      |
+| Esc           | Sair e confirmar descarte quando houver alterações pendentes |
 
 ## Referencial e contrato de câmera
 
@@ -43,13 +45,13 @@ O [script de migration](../scripts/migrate_fotografia_3d.php) executa o DDL e ca
 
 Os endpoints estão em `MapaPavimento/api.php`.
 
-| Método | Ação | Função |
-|---|---|---|
-| GET | `enquadramentos_listar` | Imagens, versões, composições e permissões |
-| POST | `enquadramento_gravar` | Criar, editar, duplicar, preferir, aprovar ou excluir |
-| POST | `enquadramento_capturar` | Persistir JPEG e miniatura após checar revisão e proporção |
-| GET | `enquadramento_arquivo` | Servir o JPEG privado solicitado |
-| GET | `modelo_3d_contexto`, `modelo_3d_arquivo` | Consultar e abrir uma versão específica do GLB |
+| Método | Ação                                      | Função                                                     |
+| ------ | ----------------------------------------- | ---------------------------------------------------------- |
+| GET    | `enquadramentos_listar`                   | Imagens, versões, composições e permissões                 |
+| POST   | `enquadramento_gravar`                    | Criar, editar, duplicar, preferir, aprovar ou excluir      |
+| POST   | `enquadramento_capturar`                  | Persistir JPEG e miniatura após checar revisão e proporção |
+| GET    | `enquadramento_arquivo`                   | Servir o JPEG privado solicitado                           |
+| GET    | `modelo_3d_contexto`, `modelo_3d_arquivo` | Consultar e abrir uma versão específica do GLB             |
 
 Cada rota valida a sessão e a obra. Os POSTs exigem CSRF. Edição, exclusão e captura exigem autoria ou administração. Aprovação reutiliza a lista de administradores do Mapa/3D. As transações e chaves únicas controlam a revisão concorrente e a seleção simultânea. O GLB histórico é aberto sem ativar a versão para os demais usuários.
 
@@ -57,12 +59,12 @@ O armazenamento usa `FLOW_PHOTO_STORAGE_ROOT` quando configurado. O padrão é `
 
 ## Arquivos da implementação
 
-| Tipo | Arquivos |
-|---|---|
-| Criados no visualizador | `photo-studio.js`, `photo-studio.css`, `photo-optics.mjs`, `photo-library.js`, `photo-review.js` |
+| Tipo                        | Arquivos                                                                                                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Criados no visualizador     | `photo-studio.js`, `photo-studio.css`, `photo-optics.mjs`, `photo-library.js`, `photo-review.js`                                                                                                             |
 | Modificados no visualizador | `visualizador-glb-navegacao.html/js`, `flow-spatial-shell.css`, `empreendimento-map-bridge.js`, `exploration-mode.js/css`, `seagull-mode.js`, `solar-lighting.js`, `model-upload.js`, `model-measurement.js` |
-| Servidor | `MapaPavimento/api.php`, `helpers/enquadramento_3d_helper.php`, `helpers/enquadramento_3d_captura.php`, migration SQL e script CLI |
-| Testes e documentação | `tests/photo_optics_test.mjs`, `tests/enquadramentos_3d_test.php`, `tests/photo_capture_test.cjs`, `tests/photo_qa_database.php`, `tools/audit_fotografia_3d.cjs`, acompanhamento e evidências |
+| Servidor                    | `MapaPavimento/api.php`, `helpers/enquadramento_3d_helper.php`, `helpers/enquadramento_3d_captura.php`, migration SQL e script CLI                                                                           |
+| Testes e documentação       | `tests/photo_optics_test.mjs`, `tests/enquadramentos_3d_test.php`, `tests/photo_capture_test.cjs`, `tests/photo_qa_database.php`, `tools/audit_fotografia_3d.cjs`, acompanhamento e evidências               |
 
 ## Testes e evidências
 
@@ -71,27 +73,27 @@ O armazenamento usa `FLOW_PHOTO_STORAGE_ROOT` quando configurado. O padrão é `
 - Testes de persistência e multipart passaram, incluindo exclusão, concorrência, imutabilidade, associação cruzada, acesso indevido, CSRF, JPEG de 1638 × 2048 e miniatura de 256 × 320. A verificação de óptica passou vinte combinações. Passaram também as suítes de posição solar, voo, colisão, medição, permissões do mapa e regras de PDF.
 - Resoluções verificadas em desktop, notebook, ultrawide, iPad em ambas as orientações e mobile com 1920 × 1080, 1366 × 768, 2560 × 1080, 1180 × 820, 820 × 1180 e 390 × 844.
 
-| Evidência | Arquivo |
-|---|---|
-| Orbital | [01-orbital.jpg](evidencias-fotografia-3d/01-orbital.jpg) |
-| Voo | [02-voo.jpg](evidencias-fotografia-3d/02-voo.jpg) |
-| Fotografia 4:5 | [03-fotografia.jpg](evidencias-fotografia-3d/03-fotografia.jpg) |
-| Comparação | [04-comparacao.jpg](evidencias-fotografia-3d/04-comparacao.jpg) |
+| Evidência         | Arquivo                                                                       |
+| ----------------- | ----------------------------------------------------------------------------- |
+| Orbital           | [01-orbital.jpg](evidencias-fotografia-3d/01-orbital.jpg)                     |
+| Voo               | [02-voo.jpg](evidencias-fotografia-3d/02-voo.jpg)                             |
+| Fotografia 4:5    | [03-fotografia.jpg](evidencias-fotografia-3d/03-fotografia.jpg)               |
+| Comparação        | [04-comparacao.jpg](evidencias-fotografia-3d/04-comparacao.jpg)               |
 | Fotografia mobile | [05-fotografia-mobile.jpg](evidencias-fotografia-3d/05-fotografia-mobile.jpg) |
-| Orbital no claro | [06-orbital-claro.jpg](evidencias-fotografia-3d/06-orbital-claro.jpg) |
-| Caminhada | [07-caminhada.jpg](evidencias-fotografia-3d/07-caminhada.jpg) |
+| Orbital no claro  | [06-orbital-claro.jpg](evidencias-fotografia-3d/06-orbital-claro.jpg)         |
+| Caminhada         | [07-caminhada.jpg](evidencias-fotografia-3d/07-caminhada.jpg)                 |
 
 ## Desempenho
 
 O teste usa Chrome headless no mesmo computador e viewport de notebook, modelo RKS_DCF/P00 e Three.js r180. O comparativo da revisão `382e7939` usa a mesma entrega dos arquivos estáticos no próprio navegador. Mede o tempo até o entorno atingir `ready`, 90 intervalos de `requestAnimationFrame` após coleta de lixo e heap JavaScript. O voo mantém W pressionado. O heap exclui recursos de GPU e as medições têm variação de rede, cache e escalonamento do sistema.
 
-| Medida | Antes | Depois |
-|---|---:|---:|
-| Entorno pronto | 9,65 s | 9,41 s |
+| Medida                 |          Antes |         Depois |
+| ---------------------- | -------------: | -------------: |
+| Entorno pronto         |         9,65 s |         9,41 s |
 | Orbital, mediana / p95 | 16,7 / 16,8 ms | 16,7 / 16,8 ms |
-| Orbital, heap JS | 138 MiB | 138 MiB |
-| Voo, mediana / p95 | 16,8 / 66,6 ms | 17,3 / 50,2 ms |
-| Voo, heap JS | 302 MiB | 303 MiB |
+| Orbital, heap JS       |        138 MiB |        138 MiB |
+| Voo, mediana / p95     | 16,8 / 66,6 ms | 17,3 / 50,2 ms |
+| Voo, heap JS           |        302 MiB |        303 MiB |
 
 A amostra comparável manteve o custo em orbital e teve variação pequena na mediana e no heap de voo. O p95 de voo variou entre execuções, inclusive na revisão anterior. Os resultados representam uma cena e um computador. [Amostra anterior](evidencias-fotografia-3d/antes.json) · [Amostra atual sem persistência](evidencias-fotografia-3d/depois-sem-persistencia.json) · [Rodada funcional](evidencias-fotografia-3d/depois.json).
 

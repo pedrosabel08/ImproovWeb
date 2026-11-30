@@ -23,12 +23,14 @@ try {
     if ($action === 'modelos_3d') {
         $_SESSION['mapa_pavimento_csrf'] ??= bin2hex(random_bytes(32));
     }
-    $photoWrite = in_array($action, ['enquadramento_gravar','enquadramento_capturar'], true);
+    $photoWrite = in_array($action, ['enquadramento_gravar','enquadramento_salvar','enquadramento_enviar','enquadramento_enviar_misto'], true);
     if (in_array($action, $writes, true) || $photoWrite) {
         if ($method !== 'POST') {
             throw new RuntimeException('Use POST para esta operação.', 405);
         }
-        if (!$photoWrite) mp_require_admin($_SESSION);
+        if (!$photoWrite) {
+            mp_require_admin($_SESSION);
+        }
         if (empty($_SESSION['mapa_pavimento_csrf']) || !hash_equals($_SESSION['mapa_pavimento_csrf'], (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
             throw new RuntimeException('Atualize a página e tente novamente.', 403);
         }
@@ -42,7 +44,7 @@ try {
     if ($action === 'modelo_3d_upload' && empty($_POST) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
         throw new RuntimeException('O envio excede o limite do servidor. Verifique post_max_size e o limite do proxy no VPS.', 413);
     }
-    $input = $method === 'POST' ? (in_array($action, ['documento_upload', 'modelo_3d_upload','enquadramento_capturar'], true) ? $_POST : json_decode(file_get_contents('php://input'), true, 64, JSON_THROW_ON_ERROR)) : $_GET;
+    $input = $method === 'POST' ? (in_array($action, ['documento_upload', 'modelo_3d_upload','enquadramento_salvar','enquadramento_enviar_misto'], true) ? $_POST : json_decode(file_get_contents('php://input'), true, 64, JSON_THROW_ON_ERROR)) : $_GET;
     if (!is_array($input)) {
         throw new InvalidArgumentException('Dados inválidos.');
     }
@@ -61,22 +63,56 @@ try {
     }
     $result = [];
     switch ($action) {
-        case 'enquadramento_capturar':
-            require_once __DIR__.'/../helpers/enquadramento_3d_captura.php';
-            enq_capture($conn,$obra,$author,mp_can_edit($_SESSION),$input,$_FILES['captura']??null);
+        case 'enquadramento_salvar':
+            require_once __DIR__.'/../helpers/enquadramento_3d_revisao.php';
+            $payload = json_decode($input['dados'] ?? '', true, 64, JSON_THROW_ON_ERROR);
+            if (!is_array($payload)) {
+                throw new InvalidArgumentException('Composição inválida.');
+            }
+            if (($payload['operacao'] ?? '') !== 'excluir') {
+                enq_validate_name($payload['nome'] ?? null);
+            }
+            $result['id'] = enq_write($conn, $obra, $author, mp_can_edit($_SESSION), $payload, enq_prepare_capture($_FILES['captura'] ?? null));
             break;
+        case 'enquadramento_enviar':
+            require_once __DIR__.'/../helpers/enquadramento_3d_revisao.php';
+            $result = enq_submit($conn, $obra, $author, $input);
+            break;
+        case 'enquadramento_enviar_misto':
+            require_once __DIR__.'/../helpers/enquadramento_3d_revisao.php';
+            $payload = json_decode($input['dados'] ?? '', true, 64, JSON_THROW_ON_ERROR);
+            if (!is_array($payload)) {
+                throw new InvalidArgumentException('Seleção inválida.');
+            }
+            $result = enq_submit($conn, $obra, $author, $payload, enq_toon_uploads($_FILES['toons'] ?? null));
+            break;
+        case 'enquadramento_toon':
+            require_once __DIR__.'/../helpers/enquadramento_3d_revisao.php';
+            enq_toon_stream($conn, $obra, (int)($input['id'] ?? 0));
+            // no break
+        case 'enquadramento_revisao':
+            require_once __DIR__.'/../helpers/enquadramento_3d_revisao.php';
+            $result = enq_review_detail($conn, $obra, (int)($input['imagem_id'] ?? 0));
+            break;
+        case 'enquadramento_exportar':
+            require_once __DIR__.'/../helpers/enquadramento_3d_revisao.php';
+            enq_download_official($conn, $obra, (int)($input['imagem_id'] ?? 0));
+            // no break
         case 'enquadramento_arquivo':
             require_once __DIR__.'/../helpers/enquadramento_3d_captura.php';
-            enq_stream($conn,$obra,$input);
+            enq_stream($conn, $obra, $input);
+            // no break
         case 'enquadramentos_listar':
             require_once __DIR__.'/../helpers/enquadramento_3d_helper.php';
-            $result = enq_list($conn,$obra,(int)$input['modelo_id']);
+            $result = enq_list($conn, $obra, (int)$input['modelo_id']);
             $result['autor_id'] = $author;
             $result['admin'] = mp_can_edit($_SESSION);
+            $result['fila_aprovador'] = flow_angulo_pode_decidir($_SESSION, 0, false)
+                || flow_angulo_pode_decidir($_SESSION, 0, true);
             break;
         case 'enquadramento_gravar':
             require_once __DIR__.'/../helpers/enquadramento_3d_helper.php';
-            $result['id'] = enq_write($conn,$obra,$author,mp_can_edit($_SESSION),$input);
+            $result['id'] = enq_write($conn, $obra, $author, mp_can_edit($_SESSION), $input);
             break;
         case 'imagens_contexto_operacional':
             require_once __DIR__ . '/../helpers/imagem_contexto_operacional_helper.php';
@@ -121,7 +157,9 @@ try {
                     exit;
                 }
                 $job = flow_geo_cache_inputs($config, $path);
-                if (!$job) header('X-Flow-Geometry-State: inputs-missing');
+                if (!$job) {
+                    header('X-Flow-Geometry-State: inputs-missing');
+                }
                 $known = $input['known'] ?? null;
                 $known = is_string($known) && preg_match('/^[a-f0-9]{64}$/D', $known) ? $known : null;
                 $cached = $job ? flow_geo_cache_resolve($job, known: $known) : null;
@@ -146,9 +184,12 @@ try {
         case 'dem_tile':
             require_once __DIR__ . '/../helpers/mapa_dem_helper.php';
             $demConfig = mpe_get($conn, $obra);
-            $conn->close(); $conn = null;
+            $conn->close();
+            $conn = null;
             foreach (['x', 'y'] as $axis) {
-                if (!is_string($input[$axis] ?? null) || !preg_match('/^[0-9]{1,4}$/D', $input[$axis])) throw new InvalidArgumentException('Tile inválido.');
+                if (!is_string($input[$axis] ?? null) || !preg_match('/^[0-9]{1,4}$/D', $input[$axis])) {
+                    throw new InvalidArgumentException('Tile inválido.');
+                }
             }
             $tile = flow_dem_tile($demConfig, (int)$input['x'], (int)$input['y']);
             header('Content-Type: image/webp');
@@ -158,14 +199,16 @@ try {
         case 'osm_contexto':
             require_once __DIR__ . '/../helpers/mapa_osm_helper.php';
             flow_osm_begin();
-            flow_osm_log('api', ['stage'=>'api', 'result'=>'started']);
+            flow_osm_log('api', ['stage' => 'api', 'result' => 'started']);
             $osmConfig = mpe_get($conn, $obra);
             $conn->close();
             $conn = null;
             $cacheOnly = ($input['cache_only'] ?? '') === '1';
-            if (!$cacheOnly) @set_time_limit(120);
+            if (!$cacheOnly) {
+                @set_time_limit(120);
+            }
             $result['contexto_osm'] = flow_osm_context($osmConfig, cacheOnly: $cacheOnly);
-            flow_osm_log('api', ['stage'=>'api', 'result'=>'success']);
+            flow_osm_log('api', ['stage' => 'api', 'result' => 'success']);
             break;
         case 'espacial_salvar':
             $result['configuracao'] = mpe_save($conn, $obra, $input, $author);
@@ -183,16 +226,18 @@ try {
             break;
         case 'modelo_3d_contexto':
             $model = mp3d_model($conn, $obra, (int)($input['modelo_id'] ?? 0), resolveFile: false);
-            $version = mp_row($conn,'SELECT id,numero,arquivo FROM mapa_modelo_3d_versoes WHERE modelo_id=? AND arquivo=?','is',[$model['id'],$model['arquivo']]);
+            $version = mp_row($conn, 'SELECT id,numero,arquivo FROM mapa_modelo_3d_versoes WHERE modelo_id=? AND arquivo=?', 'is', [$model['id'],$model['arquivo']]);
             if (!empty($input['versao_id'])) {
-                $version = mp_row($conn,'SELECT id,numero,arquivo FROM mapa_modelo_3d_versoes WHERE modelo_id=? AND id=?','ii',[$model['id'],(int)$input['versao_id']]);
-                if (!$version) throw new RuntimeException('Versão indisponível neste modelo.',404);
+                $version = mp_row($conn, 'SELECT id,numero,arquivo FROM mapa_modelo_3d_versoes WHERE modelo_id=? AND id=?', 'ii', [$model['id'],(int)$input['versao_id']]);
+                if (!$version) {
+                    throw new RuntimeException('Versão indisponível neste modelo.', 404);
+                }
             }
             $result['modelo'] = $model;
             $result['modelo']['versao_id'] = (int)($version['id'] ?? 0);
             $result['modelo']['numero'] = (int)($version['numero'] ?? 0);
             $historical = $version && $version['arquivo'] !== $model['arquivo'];
-            $result['modelo']['src'] = '../api.php?' . http_build_query(['action' => 'modelo_3d_arquivo', 'obra_id' => $obra, 'modelo_id' => $model['id'], 'versao_id'=>$version['id'] ?? null,'v' => filemtime(mp3d_file($version['arquivo'] ?? $model['arquivo'])), 'historico' => $historical ? 1 : null]);
+            $result['modelo']['src'] = '../api.php?' . http_build_query(['action' => 'modelo_3d_arquivo', 'obra_id' => $obra, 'modelo_id' => $model['id'], 'versao_id' => $version['id'] ?? null,'v' => filemtime(mp3d_file($version['arquivo'] ?? $model['arquivo'])), 'historico' => $historical ? 1 : null]);
             $result['subtipos'] = mp3d_subtypes($conn, $obra);
             $result['vinculos'] = mp3d_links($conn, $model['id']);
             break;
@@ -210,9 +255,11 @@ try {
         case 'modelo_3d_arquivo':
             $model = mp3d_model($conn, $obra, (int)($input['modelo_id'] ?? 0), resolveFile: false);
             if (!empty($input['versao_id'])) {
-                $v = mp_row($conn,'SELECT arquivo FROM mapa_modelo_3d_versoes WHERE modelo_id=? AND id=?','ii',[$model['id'],(int)$input['versao_id']]);
-                if (!$v) throw new RuntimeException('Versão indisponível neste modelo.',404);
-                $model['arquivo']=$v['arquivo'];
+                $v = mp_row($conn, 'SELECT arquivo FROM mapa_modelo_3d_versoes WHERE modelo_id=? AND id=?', 'ii', [$model['id'],(int)$input['versao_id']]);
+                if (!$v) {
+                    throw new RuntimeException('Versão indisponível neste modelo.', 404);
+                }
+                $model['arquivo'] = $v['arquivo'];
             }
             $conn->close();
             $conn = null;
@@ -436,7 +483,10 @@ try {
         $message = $e instanceof JsonException ? 'Dados JSON inválidos.' : $e->getMessage();
     } elseif ($e instanceof mysqli_sql_exception) {
         $status = $e->getCode() === 1062 ? 409 : 503;
-        $message = $status === 409 ? 'Já existe uma configuração neste contexto.' : 'O mapa está temporariamente indisponível.';
+        $photoAction = str_starts_with((string)($action ?? ''), 'enquadramento');
+        $message = $status === 409
+            ? ($photoAction ? 'Este enquadramento entrou em conflito com outro registro.' : 'Já existe uma configuração neste contexto.')
+            : ($photoAction ? 'A fotografia está temporariamente indisponível.' : 'O mapa está temporariamente indisponível.');
         error_log('MapaPavimento: ' . $e->getMessage());
     } else {
         $status = in_array($e->getCode(), [401, 403, 404, 405, 409, 413, 502, 503], true) ? $e->getCode() : 500;
@@ -446,7 +496,9 @@ try {
         }
     }
     http_response_code($status);
-    if (($action ?? '') === 'osm_contexto' && function_exists('flow_osm_log')) flow_osm_log('api', ['stage'=>'api', 'result'=>'failure', 'status'=>$status, 'reason'=>$e instanceof FlowOsmLocalException ? $e->reason : ($e instanceof FlowOsmUpstreamException ? $e->reason : 'request_failed')]);
+    if (($action ?? '') === 'osm_contexto' && function_exists('flow_osm_log')) {
+        flow_osm_log('api', ['stage' => 'api', 'result' => 'failure', 'status' => $status, 'reason' => $e instanceof FlowOsmLocalException ? $e->reason : ($e instanceof FlowOsmUpstreamException ? $e->reason : 'request_failed')]);
+    }
     echo json_encode(['sucesso' => false, 'erro' => $message], JSON_UNESCAPED_UNICODE);
 } finally {
     if ($conn instanceof mysqli) {

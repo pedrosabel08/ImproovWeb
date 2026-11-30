@@ -531,6 +531,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
+        if ((int)$funcao_id_context === 4 && $imagem_id_context) {
+            require_once __DIR__ . '/../helpers/flow_angulo_contexto.php';
+            $angleContext = flow_angulo_contexto($conn,(int)$imagem_id_context);
+            if ($angleContext['etapa']==='P00'
+                && !str_contains(normalize_name((string)$tipo_imagem_context),'humanizada')
+                && flow_angulo_ultimo_envio($conn,(int)$idfuncao_imagem)>0) {
+                http_response_code(409);
+                echo json_encode(['success'=>false,'message'=>'Registre a decisão no envio de ângulos da imagem.']);
+                exit;
+            }
+        }
         $nomeFuncaoLower = mb_strtolower((string)($nome_funcao_db ?: $nome_funcao), 'UTF-8');
         $nomeFuncaoKey = normalize_name((string)($nome_funcao_db ?: $nome_funcao));
         $isImagemHumanizadaContext = stripos((string)$tipo_imagem_context, 'humanizada') !== false;
@@ -1223,7 +1234,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                         $upAi = $conn->prepare("UPDATE angulos_imagens ai
                                     JOIN historico_aprovacoes_imagens hi ON hi.id = ai.historico_id
                                     SET ai.entrega_item_id = ?
-                                    WHERE ai.imagem_id = ? AND hi.funcao_imagem_id = ?")
+                                    WHERE ai.imagem_id = ? AND hi.funcao_imagem_id = ? AND hi.imagem IS NOT NULL")
                                     ) {
                                         $upAi->bind_param('iii', $entrega_item_id, $imagem_id, $idfuncao_imagem);
                                         $upAi->execute();

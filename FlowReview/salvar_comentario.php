@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config/session_bootstrap.php';
 require_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/approval_media_schema.php';
 require_once __DIR__ . '/ws_notify.php';
+require_once __DIR__ . '/../helpers/flow_angulo_contexto.php';
 
 function tableHasColumn(mysqli $conn, string $table, string $column): bool
 {
@@ -46,6 +47,7 @@ function ensureShapeColumns(mysqli $conn): void
 
 // Agora os dados vêm de $_POST e $_FILES
 $ap_imagem_id = (isset($_POST['ap_imagem_id']) && $_POST['ap_imagem_id'] !== '') ? intval($_POST['ap_imagem_id']) : null;
+flow_angulo_guard_review_media($conn,(int)$ap_imagem_id,true);
 $arquivo_log_id = (isset($_POST['arquivo_log_id']) && $_POST['arquivo_log_id'] !== '') ? intval($_POST['arquivo_log_id']) : null;
 $pagina = (isset($_POST['pagina']) && $_POST['pagina'] !== '') ? intval($_POST['pagina']) : 1;
 

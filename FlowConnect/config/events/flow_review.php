@@ -27,6 +27,21 @@ return [
         'delivery_mode' => 'DM', 'template' => 'angle_adjustment_requested', 'recipient_strategy' => 'task_responsible',
         'required_payload' => ['funcao_imagem_id', 'imagem_id', 'colaborador_responsavel_id', 'decisao'],
     ],
+    'review.angulo.trocado' => [
+        'family' => 'angle', 'severity' => 'ACAO', 'category' => 'OPERATIONAL',
+        'delivery_mode' => 'DM', 'template' => 'angle_changed', 'recipient_strategy' => 'task_responsible',
+        'required_payload' => ['funcao_imagem_id', 'imagem_id', 'colaborador_responsavel_id', 'decisao'],
+    ],
+    'review.angulo.p00_reaberto' => [
+        'family' => 'angle', 'severity' => 'ACAO', 'category' => 'OPERATIONAL',
+        'delivery_mode' => 'DM', 'template' => 'angle_changed', 'recipient_strategy' => 'task_responsible',
+        'required_payload' => ['funcao_imagem_id', 'imagem_id', 'colaborador_responsavel_id', 'decisao'],
+    ],
+    'review.angulo.enviado' => [
+        'family' => 'angle', 'severity' => 'INFORMATIVO', 'category' => 'OPERATIONAL',
+        'delivery_mode' => 'HISTORY_ONLY', 'template' => 'angle_submitted', 'recipient_strategy' => 'flow_review_managers',
+        'required_payload' => ['funcao_imagem_id', 'imagem_id', 'colaborador_responsavel_id', 'decisao'],
+    ],
     'review.tarefa.aprovada' => [
         'family' => 'task', 'severity' => 'INFORMATIVO', 'category' => 'OPERATIONAL',
         'delivery_mode' => $approvalMode, 'template' => 'task_approved', 'recipient_strategy' => 'flow_review_managers',

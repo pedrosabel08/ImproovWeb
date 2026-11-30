@@ -180,3 +180,5 @@ ALMA/scripts/reports
 /Backup/**/*.sql*
 
 /output/
+
+/.tmp*/

@@ -6,6 +6,13 @@ function pa_assert(bool $ok,string $msg): void {global $checks; $checks++; if (!
 function pa_fails(callable $fn,string $contains): void {try {$fn();} catch (Throwable $e) {pa_assert(str_contains($e->getMessage(),$contains),$e->getMessage());return;} throw new RuntimeException('Falha esperada: '.$contains);}
 $scope=[];for($i=1;$i<=10;$i++) $scope[]=['entrega_item_id'=>$i,'imagem_id'=>$i,'funcao_imagem_id'=>$i,'pre_alt_item_id'=>$i,'nivel_complexidade_snapshot'=>($i%5)+1,'etapa_atual_id'=>3,'data_entregue'=>null,'tarefa_cancelada'=>false];
 $people=[['id'=>1],['id'=>2]];
+$aprovada = ['review_batch_item_id'=>10,'resultado'=>'SEM_ALTERACAO','status_destino_id'=>6,'entrega_destino_id'=>391];
+pa_assert(flow_pa_pode_reclassificar_aprovada([$aprovada], false), 'Imagem aprovada e retirada da EF pode ser reclassificada');
+pa_assert(!flow_pa_pode_reclassificar_aprovada([$aprovada], true), 'Imagem ainda presente na EF não pode ser reclassificada');
+pa_assert(!flow_pa_pode_reclassificar_aprovada([$aprovada, $aprovada], false), 'Múltiplas origens continuam bloqueadas');
+foreach (['resultado'=>'ALTERACAO','status_destino_id'=>3,'entrega_destino_id'=>null,'review_batch_item_id'=>null] as $campo=>$valor) {
+    pa_assert(!flow_pa_pode_reclassificar_aprovada([array_replace($aprovada, [$campo=>$valor])], false), 'Origem incompatível permanece bloqueada: '.$campo);
+}
 $draft=flow_pa_validar_itens($scope,[],$people,false);
 pa_assert(count($draft)===10 && count(array_filter($draft,fn($i)=>$i['responsavel_planejado_id']===null))===10,'10 imagens nascem pendentes');
 $decision=[['entrega_item_id'=>1,'responsavel_planejado_id'=>1,'fim_planejado'=>'2026-11-05']];

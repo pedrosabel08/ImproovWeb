@@ -4,7 +4,15 @@ header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type");
 
+require_once __DIR__ . '/../config/session_bootstrap.php';
+if (($_SESSION['logado'] ?? false) !== true) {
+    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(401);
+    echo json_encode(['erro' => 'Sua sessão expirou.']);
+    exit;
+}
 include_once __DIR__ . '/../conexao.php';
+require_once __DIR__ . '/../helpers/flow_angulo_contexto.php';
 require_once __DIR__ . '/approval_media_schema.php';
 require_once __DIR__ . '/pdf_approval_helpers.php';
 
@@ -39,6 +47,23 @@ if ($_SERVER["REQUEST_METHOD"] == "GET") {
     pdf_approval_ensure_schema($conn);
 
     $idFuncaoSelecionada = (int)($_GET['ajid'] ?? 0);
+    $photoContext = null;
+    if (($_GET['tipo_tarefa'] ?? 'imagem') !== 'animacao' && empty($_GET['is_animacao'])) {
+        header('Content-Type: application/json; charset=utf-8');
+        $photoContext = mp_row($conn, 'SELECT i.idimagens_cliente_obra AS imagem_id, i.obra_id, s.nome_status AS etapa,
+            f.idfuncao_imagem AS tarefa, f.funcao_id, f.colaborador_id FROM funcao_imagem f
+            JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=f.imagem_id
+            LEFT JOIN status_imagem s ON s.idstatus=i.status_id WHERE f.idfuncao_imagem=?', 'i', [$idFuncaoSelecionada]);
+        if ($photoContext && (int)$photoContext['funcao_id'] === 4) {
+            require_once __DIR__ . '/../conexaoMain.php';
+            try { mp_require_obra($conn,(int)$photoContext['obra_id']); }
+            catch (RuntimeException $e) {
+                http_response_code(403);
+                echo json_encode(['erro'=>'Obra indisponível.']);
+                exit;
+            }
+        } else $photoContext = null;
+    }
     $tipoTarefa = strtolower((string)($_GET['tipo_tarefa'] ?? 'imagem'));
     $isAnimacao = $tipoTarefa === 'animacao' || (isset($_GET['is_animacao']) && (int)$_GET['is_animacao'] === 1);
 
@@ -307,6 +332,41 @@ if ($_SERVER["REQUEST_METHOD"] == "GET") {
         while ($row = $resultImagens->fetch_assoc()) {
             $imagens[] = $row;
         }
+    }
+    if ($photoContext) {
+        $imageId = (int)$photoContext['imagem_id'];
+        $obraId = (int)$photoContext['obra_id'];
+        $choice = flow_angulo_escolha($conn,$imageId,$photoContext);
+        $photos = mp_rows($conn, 'SELECT e.id,e.nome,e.historico_id,v.modelo_id FROM imagem_enquadramentos_3d e
+            JOIN mapa_modelo_3d_versoes v ON v.id=e.versao_id
+            JOIN historico_aprovacoes_imagens h ON h.id=e.historico_id
+            WHERE e.imagem_id=? AND h.funcao_imagem_id=?', 'ii', [$imageId,$idFuncaoSelecionada]);
+        $byHistory = array_column($photos,null,'historico_id');
+        $actor = (int)($_SESSION['idcolaborador'] ?? 0);
+        $export = $actor > 0 && ($actor === (int)$photoContext['colaborador_id']
+            || flow_angulo_pode_decidir($_SESSION,(int)$photoContext['colaborador_id'],flow_angulo_pendente_direcao($conn,$idFuncaoSelecionada)));
+        foreach ($imagens as &$row) {
+            $row['angulo_oficial'] = !$choice['ambiguo'] && (int)$choice['historico_id'] === (int)$row['id'];
+            if (str_starts_with((string)($row['caminho_imagem'] ?? ''),'flow-angle/')) {
+                $row['captura_3d'] = '../MapaPavimento/api.php?' . http_build_query([
+                    'action'=>'enquadramento_toon','obra_id'=>$obraId,'id'=>$row['id']]);
+                $row['miniatura_3d'] = $row['captura_3d'];
+                $row['nome_status_envio'] = 'P00';
+            }
+            $photo = $byHistory[$row['id']] ?? null;
+            if (!$photo) continue;
+            $params = http_build_query(['action'=>'enquadramento_arquivo','obra_id'=>$obraId,'id'=>$photo['id']]);
+            $row['captura_3d'] = '../MapaPavimento/api.php?' . $params;
+            $row['miniatura_3d'] = $row['captura_3d'] . '&tipo=miniatura';
+            $row['predio_3d'] = '../MapaPavimento/predio-3d/visualizador-glb-navegacao.php?'
+                . http_build_query(['obra_id'=>$obraId,'modelo_id'=>$photo['modelo_id'],'enquadramento_id'=>$photo['id']]);
+            $row['nome_status_envio'] = 'P00';
+            if ($export && $row['angulo_oficial']) {
+                $row['exportar_3d'] = '../MapaPavimento/api.php?'
+                    . http_build_query(['action'=>'enquadramento_exportar','obra_id'=>$obraId,'imagem_id'=>$imageId]);
+            }
+        }
+        unset($row);
     }
 
     header('Content-Type: application/json');

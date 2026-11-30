@@ -320,6 +320,26 @@ pa_assert($aposTransferencia['itens'][0]['fim_planejado'] === $diaTransferencia
     'Transferência registra a previsão e preserva as outras decisões confirmadas');
 pa_fails(fn () => flow_planejamento_alteracao_transferir($conn, 378, $pedidoTransferencia, 1, null), 'planejamento mudou');
 
+// Um ciclo da rodada pode estar aguardando início mesmo com a tarefa não iniciada.
+$conn->query("UPDATE funcao_imagem SET status='Não iniciado' WHERE idfuncao_imagem=21");
+$antesPendente = flow_planejamento_alteracao_carregar($conn, 378);
+pa_assert($antesPendente['itens'][0]['pode_transferir_execucao'] && !$antesPendente['itens'][0]['pode_editar_responsavel'],
+    'Ciclo pendente de tarefa não iniciada oferece transferência auditada');
+$pedidoPendente = array_replace($pedidoTransferencia, [
+    'ciclo_id' => (int)$cicloNovo['id'], 'status_tarefa' => 'Não iniciado', 'novo_responsavel_id' => 1,
+    'lock_version' => $antesPendente['planejamento']['lock_version'], 'fingerprint' => $antesPendente['fingerprint'],
+]);
+$aposPendente = flow_planejamento_alteracao_transferir($conn, 378, $pedidoPendente, 1, null);
+$novoPendente = flow_janela_ciclo_ativo_por_tarefa($conn, 21);
+$tarefaPendente = flow_pa_rows($conn, 'SELECT colaborador_id,status FROM funcao_imagem WHERE idfuncao_imagem=21')[0];
+$eventoPendente = flow_pa_rows($conn, "SELECT status_tarefa_novo FROM janela_operacional_evento WHERE ciclo_id=".(int)$novoPendente['id']." AND evento='CICLO_CRIADO'")[0];
+pa_assert((int)$tarefaPendente['colaborador_id'] === 1 && $tarefaPendente['status'] === 'Não iniciado'
+    && $novoPendente['situacao'] === 'AGUARDANDO_INICIO' && $novoPendente['inicio_em'] === null
+    && (int)$novoPendente['ciclo_anterior_id'] === (int)$cicloNovo['id']
+    && (int)$novoPendente['planejamento_versao_id_snapshot'] === (int)$aposPendente['planejamento']['versao_atual_id']
+    && $eventoPendente['status_tarefa_novo'] === 'Não iniciado',
+    'Transferência pendente preserva status, histórico e vínculo com a nova versão');
+
 $conn->query('ALTER TABLE entrega_planejamento_producao DROP COLUMN modelo');
 $conn->begin_transaction();
 $conn->query("INSERT INTO entregas(id,obra_id,status_id,data_recebimento,data_prevista,status) VALUES(3,1,4,'2026-11-02','2026-11-11','Pendente')");

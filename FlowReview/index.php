@@ -24,6 +24,8 @@ unset($__root, $__p);
 
 
 $idusuario = $_SESSION['idusuario'];
+$_SESSION['flow_angulo_csrf'] ??= bin2hex(random_bytes(32));
+$flowAngleCsrf = $_SESSION['flow_angulo_csrf'];
 $frKpiPermissions = improov_kpi_permissions_for_user((int) $idusuario);
 $tela_atual = basename($_SERVER['PHP_SELF']);
 // Use DB server time for ultima_atividade to avoid clock/timezone mismatches
@@ -561,6 +563,7 @@ $conn->close();
     <script src="<?php echo asset_url('../assets/js/thinking-orbs.js'); ?>&build=<?php echo filemtime(__DIR__ . '/../assets/js/thinking-orbs.js'); ?>"></script>
 
     <script>
+        window.FR_ANGLE_CSRF = <?= json_encode($flowAngleCsrf) ?>;
         window.FR_KPI_CONFIG = <?php echo json_encode([
                                 'endpointScope' => 'management',
                                 'permissions' => $frKpiPermissions,

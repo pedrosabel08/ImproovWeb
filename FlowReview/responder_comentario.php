@@ -1,8 +1,10 @@
 <?php
+
 require_once __DIR__ . '/../config/session_bootstrap.php';
 require_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/upload_comentario_vps.php';
 require_once __DIR__ . '/ws_notify.php';
+require_once __DIR__ . '/../helpers/flow_angulo_contexto.php';
 
 // Suporta tanto JSON quanto multipart (quando há imagem)
 $comentario_id = null;
@@ -19,6 +21,14 @@ if (!empty($_FILES['imagem'])) {
     $mencionados   = $data['mencionados'] ?? [];
 }
 
+flow_angulo_guard_review_media($conn, 0, true);
+$comment = mp_row($conn, 'SELECT ap_imagem_id FROM comentarios_imagem WHERE id=?', 'i', [(int)$comentario_id]);
+if (!$comment) {
+    http_response_code(404);
+    echo json_encode(['erro' => 'Comentário indisponível.']);
+    exit;
+}
+flow_angulo_guard_review_media($conn, (int)$comment['ap_imagem_id'], true);
 $responsavel = $_SESSION['idcolaborador'];
 
 $imagem_url = null;

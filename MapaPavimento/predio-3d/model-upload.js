@@ -1,3 +1,5 @@
+import { hudTool } from "./viewer-hud.js?v=20261125-hud";
+
 const apiUrl = new URL("../api.php", import.meta.url);
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -20,6 +22,8 @@ export class ModelUpload {
       this.open();
     });
     this.historyButton = this.button("Versões", () => this.openHistory());
+    hudTool(this.historyButton, "clone", "Versões do modelo");
+    this.historyButton.setAttribute("aria-haspopup", "dialog");
     this.actions.append(this.historyButton);
     bridge.context.append(this.actions);
     this.notice = element("p", "", "model-upload-notice");
@@ -254,7 +258,9 @@ export class ModelUpload {
     this.history.showModal();
     if (!this.bridge.modelId) {
       loading.hidden = true;
-      list.append(element("p", "Envie o primeiro modelo 3D desta obra.", "spatial-help"));
+      list.append(
+        element("p", "Envie o primeiro modelo 3D desta obra.", "spatial-help"),
+      );
       return;
     }
     try {

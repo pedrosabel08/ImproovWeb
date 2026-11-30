@@ -10,6 +10,7 @@ if (!isset($_SESSION['logado']) || $_SESSION['logado'] !== true) {
 
 include_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/ws_notify.php';
+require_once __DIR__ . '/../helpers/flow_angulo_contexto.php';
 
 $historico_id = isset($_POST['historico_id']) ? intval($_POST['historico_id']) : 0;
 
@@ -17,6 +18,7 @@ if (!$historico_id || !isset($_FILES['imagem'])) {
     echo json_encode(['success' => false, 'message' => 'Dados incompletos.']);
     exit;
 }
+flow_angulo_guard_review_media($conn,$historico_id,true);
 
 // Busca contexto do histórico: funcao_imagem e imagem
 $funcao_imagem_id = null;
@@ -85,6 +87,11 @@ $relPath = 'uploads/renders/' . $novoNome;
 // Atualiza o histórico e reseta o status do ângulo para pendente
 $conn->begin_transaction();
 try {
+    $locked = flow_angulo_contexto($conn,(int)$imagem_id,true);
+    if ($locked['etapa'] !== 'P00' || (int)$locked['colaborador_id'] !== (int)$_SESSION['idcolaborador']
+        || flow_angulo_midia_preservada($conn,$historico_id)) {
+        throw new RuntimeException('O ângulo está preservado ou não pertence à atribuição atual.',409);
+    }
     if ($up = $conn->prepare('UPDATE historico_aprovacoes_imagens SET imagem = ?, data_envio = NOW() WHERE id = ?')) {
         $up->bind_param('si', $relPath, $historico_id);
         $up->execute();
@@ -108,7 +115,9 @@ try {
     echo json_encode(['success' => true, 'path' => $relPath]);
 } catch (Exception $e) {
     $conn->rollback();
-    echo json_encode(['success' => false, 'message' => 'Erro ao substituir ângulo.']);
+    if (is_file($destPathFs)) unlink($destPathFs);
+    http_response_code($e->getCode()===409 ? 409 : 500);
+    echo json_encode(['success' => false, 'message' => $e->getCode()===409 ? $e->getMessage() : 'Erro ao substituir ângulo.']);
 }
 
 $conn->close();

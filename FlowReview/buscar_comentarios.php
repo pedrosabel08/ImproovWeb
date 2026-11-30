@@ -3,6 +3,8 @@
 
 require_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/approval_media_schema.php';
+require_once __DIR__ . '/../config/session_bootstrap.php';
+require_once __DIR__ . '/../helpers/flow_angulo_contexto.php';
 
 function tableHasColumn(mysqli $conn, string $table, string $column): bool
 {
@@ -15,8 +17,9 @@ function tableHasColumn(mysqli $conn, string $table, string $column): bool
 }
 
 // Pega o ID (imagem JPG) ou arquivo_log (PDF)
-fr_approval_media_ensure_schema($conn);
 $id = isset($_GET['id']) ? intval($_GET['id']) : null;
+flow_angulo_guard_review_media($conn,(int)$id,false);
+fr_approval_media_ensure_schema($conn);
 $arquivo_log_id = isset($_GET['arquivo_log_id']) ? intval($_GET['arquivo_log_id']) : null;
 $pagina = isset($_GET['pagina']) ? intval($_GET['pagina']) : null;
 

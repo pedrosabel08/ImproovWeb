@@ -134,7 +134,7 @@ function pre_alt_fetch_conclusao_summary(mysqli $conn, int $loteId, ?string $dat
          FROM pre_alt_itens pai
          JOIN imagens_cliente_obra ico ON ico.idimagens_cliente_obra = pai.imagem_id
          LEFT JOIN pre_alt_liberacao_itens pli ON pli.pre_alt_item_id = pai.id
-         WHERE pai.pre_alt_lote_id = ?
+         WHERE pai.pre_alt_lote_id = ? AND " . pre_alt_filtro_itens_triagem('pai') . "
          ORDER BY ico.imagem_nome ASC, pai.id ASC"
     );
     if (!$stmtItens) {
@@ -401,7 +401,7 @@ function pre_alt_criar_entrega_conclusao(
     }
 
     $assunto = 'Nova entrega registrada pela Pre-Alteracao para a etapa ' . $statusNome . ', com ' . count($imagemIds) . ' imagem(ns).';
-    $hoje = date('Y-m-d');
+    $hoje = date('Y-m-d H:i:s');
     $stmtAcomp = $conn->prepare("INSERT INTO acompanhamento_email (obra_id, colaborador_id, assunto, data, ordem, entrega_id, tipo, status) VALUES (?, NULL, ?, ?, ?, ?, 'entrega', '')");
     if ($stmtAcomp) {
         $stmtAcomp->bind_param('issii', $obraId, $assunto, $hoje, $nextOrdem, $entregaId);

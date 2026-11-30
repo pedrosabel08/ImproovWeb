@@ -50,6 +50,7 @@
     backlog: false,
     filters: {},
     hideDone: false,
+    overdue: false,
     request: 0,
     controller: null,
     open: null,
@@ -64,6 +65,9 @@
     state.view = params.get("visao") === "render" ? "render" : "alteracoes";
     state.backlog = params.get("sem_planejamento") === "1";
     state.hideDone = params.get("ocultar_concluidas") === "1";
+    state.overdue = params.get("atrasadas") === "1";
+    if (state.overdue) state.view = "alteracoes";
+    $("somente-atrasadas").checked = state.overdue;
     for (const [key, id] of Object.entries(filterIds)) {
       state.filters[key] = params.get(key) || "";
       if ($(id).tagName === "INPUT") $(id).value = state.filters[key];
@@ -80,6 +84,7 @@
       visao: state.view === "render" ? "render" : "",
       sem_planejamento: state.backlog ? "1" : "",
       ocultar_concluidas: state.hideDone ? "1" : "",
+      atrasadas: state.overdue ? "1" : "",
     };
     for (const [key, value] of Object.entries(params))
       value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
@@ -172,7 +177,8 @@
   function card(item) {
     const article = document.createElement("article");
     article.className =
-      "planner-card" +
+      "planner-card card-status-" +
+      statusClass(item.concluida ? "Finalizado" : item.status_funcao) +
       (item.concluida ? " is-done" : "") +
       (!item.colaborador_id ? " needs-owner" : "");
     article.dataset.funcaoId = item.funcao_id;
@@ -197,7 +203,7 @@
         <span class="planner-owner${item.colaborador_id ? "" : " is-missing"}" title="${escape(item.colaborador_nome || "Sem responsável")}"><i class="fa-solid fa-user" aria-hidden="true"></i> ${escape(item.colaborador_nome || "Sem responsável")}</span>
         <span class="planner-card-bottom"><span class="planner-status status-${statusClass(item.status_funcao)}"><i aria-hidden="true">${item.concluida ? "✓" : "●"}</i> ${escape(item.concluida ? "Concluída" : item.status_funcao)}</span><span class="planner-project" title="${escape(item.obra_nome)}">${escape(item.obra_nome)}</span></span>
       </span></button>
-      ${item.atrasada ? '<span class="planner-overdue"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Atrasada</span>' : ""}
+      ${item.atrasada ? `<span class="planner-overdue"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Atrasada desde ${escape(fullDate(item.dia_planejado))}</span>` : ""}
       ${!item.planejada && !item.is_ef ? `<div class="planner-card-planning"><span title="${escape(item.prazo ? "Prazo legado: " + item.prazo + "; não é um dia confirmado." : "")}">${escape(item.sem_planejamento_motivo || "Sem dia confirmado")}</span>${action || '<a class="planner-plan-link" href="../Entregas/">Ver entregas</a>'}</div>` : action ? `<div class="planner-card-planning planned-action">${action}</div>` : ""}`;
     article
       .querySelector("button")
@@ -253,6 +259,43 @@
     }
   }
 
+  function statusBar(items) {
+    if (!items.length) return "";
+    const groups = new Map();
+    for (const item of items) {
+      const label = item.concluida
+        ? "Concluída"
+        : item.status_funcao || "Não iniciado";
+      const key = normalized(label);
+      const group = groups.get(key) || {
+        label,
+        count: 0,
+        color: item.concluida ? "done" : statusClass(label),
+      };
+      group.count++;
+      groups.set(key, group);
+    }
+    const order = [
+      "pending",
+      "working",
+      "approval",
+      "render",
+      "hold",
+      "adjustment",
+      "adjusted",
+      "done",
+    ];
+    const segments = [...groups.values()].sort(
+      (a, b) => order.indexOf(a.color) - order.indexOf(b.color),
+    );
+    return `<div class="planner-day-status" role="group" aria-label="Status das imagens do dia">${segments
+      .map(({ label, count, color }) => {
+        const description = `${label}: ${count} ${count === 1 ? "imagem" : "imagens"}`;
+        return `<span class="planner-day-segment segment-${color}" style="flex-grow:${count}" tabindex="0" aria-label="${escape(description)}"><span class="planner-day-tooltip" aria-hidden="true">${escape(description)}</span></span>`;
+      })
+      .join("")}</div>`;
+  }
+
   function populateBoard(board, data, selectedDay) {
     board.replaceChildren();
     const planned = data.items
@@ -267,7 +310,7 @@
         (day.data === selectedDay ? " is-active-day" : "");
       section.dataset.day = day.data;
       section.setAttribute("aria-label", `${day.nome}, ${fullDate(day.data)}`);
-      section.innerHTML = `<header class="planner-day-header"><div><h2>${shortDate(day.data)} ${day.hoje ? '<span class="planner-today">Hoje</span>' : ""}</h2><p>${escape(day.nome)}${!day.util ? " · Feriado" : ""}</p></div><span class="planner-day-count">${cards.length} ${cards.length === 1 ? "item" : "itens"}</span></header><div class="planner-card-list"></div>`;
+      section.innerHTML = `<header class="planner-day-header"><div><h2>${shortDate(day.data)} ${day.hoje ? '<span class="planner-today">Hoje</span>' : ""}</h2><p>${escape(day.nome)}${!day.util ? " · Feriado" : ""}</p></div><span class="planner-day-count">${cards.length} ${cards.length === 1 ? "item" : "itens"}</span>${statusBar(cards)}</header><div class="planner-card-list"></div>`;
       list(
         section.querySelector(".planner-card-list"),
         cards,
@@ -300,7 +343,9 @@
   function render() {
     if (!state.data) return;
     const week = state.data.semana;
-    const items = state.data.items.filter(matches);
+    const items = (
+      state.overdue ? state.data.atrasadas || [] : state.data.items
+    ).filter(matches);
     const alterations = items.filter((i) => !i.is_ef);
     const planned = alterations.filter((i) => i.planejada);
     const unplanned = alterations.filter((i) => !i.planejada);
@@ -322,9 +367,15 @@
     $("tab-render").setAttribute("aria-selected", String(renderView));
     $("tab-alteracoes").tabIndex = renderView ? -1 : 0;
     $("tab-render").tabIndex = renderView ? 0 : -1;
-    $("planner-content").hidden = renderView;
+    $("planner-content").hidden = renderView || state.overdue;
+    $("overdue-content").hidden = !state.overdue || renderView;
+    list(
+      $("overdue-cards"),
+      alterations,
+      "Nenhuma alteração atrasada para estes filtros.",
+    );
     $("render-content").hidden = !renderView;
-    $("toggle-unplanned").hidden = renderView;
+    $("toggle-unplanned").hidden = renderView || state.overdue;
     $("toggle-unplanned").setAttribute("aria-expanded", String(state.backlog));
     $("unplanned-panel").hidden = !state.backlog;
     list(
@@ -365,7 +416,7 @@
     setFeedback(
       !state.data.planejamento_disponivel
         ? "Planejamento R01+ indisponível neste ambiente. A fila está preservada em Sem planejamento."
-        : !renderView && !planned.length
+        : !state.overdue && !renderView && !planned.length
           ? `Nenhuma alteração planejada nesta semana para estes filtros.${unplanned.length ? " Consulte os itens em Sem planejamento." : ""}`
           : "",
     );
@@ -428,6 +479,11 @@
         state.filters[key] = $(id).value;
         render();
       });
+    $("somente-atrasadas").addEventListener("change", (event) => {
+      state.overdue = event.target.checked;
+      if (state.overdue) state.view = "alteracoes";
+      render();
+    });
     $("ocultar-concluidas").addEventListener("change", (event) => {
       state.hideDone = event.target.checked;
       render();
@@ -438,6 +494,8 @@
         $(filterIds[key]).value = "";
       }
       state.hideDone = false;
+      state.overdue = false;
+      $("somente-atrasadas").checked = false;
       $("ocultar-concluidas").checked = false;
       render();
     });
@@ -578,6 +636,10 @@
     for (const view of ["alteracoes", "render"])
       $("tab-" + view).addEventListener("click", () => {
         state.view = view;
+        if (view === "render") {
+          state.overdue = false;
+          $("somente-atrasadas").checked = false;
+        }
         render();
       });
     document
@@ -593,6 +655,10 @@
                 : state.view === "render"
                   ? "alteracoes"
                   : "render";
+          if (state.view === "render") {
+            state.overdue = false;
+            $("somente-atrasadas").checked = false;
+          }
           render();
           $("tab-" + state.view).focus();
         }

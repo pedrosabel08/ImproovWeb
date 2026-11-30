@@ -162,8 +162,9 @@ function flow_pa_escopo(mysqli $conn, int $id, bool $lock = false): array
         if ($estado['pode_editar_datas'] && $ativo && (int)$ativo['entrega_item_id'] === $item['entrega_item_id']
             && $ativo['unidade_trabalho_id'] === null && $item['responsavel_operacional_id'] > 0
             && (int)$ativo['responsavel_atual_id'] === $item['responsavel_operacional_id']
-            && in_array($status, ['Em andamento', 'Ajuste', 'HOLD'], true)
-            && ($ativo['situacao'] !== 'AGUARDANDO_INICIO' || $status === 'Ajuste')) {
+            && (in_array($status, ['Em andamento', 'Ajuste', 'HOLD'], true)
+                || ($status === 'Não iniciado' && $ativo['situacao'] === 'AGUARDANDO_INICIO'))
+            && ($ativo['situacao'] !== 'AGUARDANDO_INICIO' || in_array($status, ['Ajuste', 'Não iniciado'], true))) {
             $item['execucao'] = ['ciclo_id' => (int)$ativo['id'], 'situacao' => $ativo['situacao'],
                 'status' => $status, 'previsao' => $ativo['previsao_atual']];
         }
@@ -269,6 +270,19 @@ function flow_pa_criar_liberacao_manual(mysqli $conn, array $entrega, ?int $ator
     return $liberacao;
 }
 
+function flow_pa_pode_reclassificar_aprovada(array $anteriores, bool $aindaNaEf): bool
+{
+    if (count($anteriores) !== 1) {
+        return false;
+    }
+    $anterior = $anteriores[0];
+    return !empty($anterior['review_batch_item_id'])
+        && $anterior['resultado'] === 'SEM_ALTERACAO'
+        && (int)($anterior['status_destino_id'] ?? 0) === 6
+        && (int)($anterior['entrega_destino_id'] ?? 0) > 0
+        && !$aindaNaEf;
+}
+
 function flow_pa_classificar_imagens(mysqli $conn, int $id, array $dados): void
 {
     if (!improov_usuario_eh_gestor_sidebar($conn)) {
@@ -325,8 +339,20 @@ function flow_pa_classificar_imagens(mysqli $conn, int $id, array $dados): void
             }
             $nivel = (int)$valor;
             $imagemId = $item['imagem_id'];
-            if (flow_pa_rows($conn, 'SELECT id FROM pre_alt_itens WHERE pre_alt_lote_id=? AND imagem_id=? FOR UPDATE', 'ii', [$loteId, $imagemId])) {
-                throw new DomainException('Uma das imagens já consta neste lote da Pré-alteração. Revise a liberação existente.');
+            $anteriores = flow_pa_rows($conn, "SELECT p.id, p.resultado, p.review_batch_item_id,
+                    li.entrega_destino_id, li.status_destino_id
+                FROM pre_alt_itens p
+                LEFT JOIN pre_alt_liberacao_itens li ON li.pre_alt_item_id=p.id
+                WHERE p.pre_alt_lote_id=? AND p.imagem_id=? FOR UPDATE", 'ii', [$loteId, $imagemId]);
+            if ($anteriores) {
+                $anterior = $anteriores[0];
+                $destinoAnterior = (int)($anterior['entrega_destino_id'] ?? 0);
+                $aindaNaEf = $destinoAnterior ? flow_pa_rows($conn,
+                    'SELECT id FROM entregas_itens WHERE entrega_id=? AND imagem_id=? FOR UPDATE',
+                    'ii', [$destinoAnterior, $imagemId]) : [];
+                if (!flow_pa_pode_reclassificar_aprovada($anteriores, (bool)$aindaNaEf)) {
+                    throw new DomainException('Uma das imagens já consta neste lote da Pré-alteração. Revise a liberação existente.');
+                }
             }
             $tarefaId = $manual && !$item['rodada_anterior_id'] ? $item['funcao_imagem_id'] : null;
             $tarefaId ??= pre_alt_upsert_funcao_alteracao($conn, $imagemId, $prazo, true);
@@ -349,8 +375,9 @@ function flow_pa_classificar_imagens(mysqli $conn, int $id, array $dados): void
                 'Imagem classificada no planejamento da entrega.',
                 $preAltItemId,
                 null,
-                ['entrega_id' => $id]
+                ['entrega_id' => $id, 'pre_alt_item_anterior_id' => isset($anterior) ? (int)$anterior['id'] : null]
             );
+            unset($anterior);
         }
         if ($plano) {
             flow_pa_escopo($conn, $id, true);

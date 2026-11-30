@@ -153,7 +153,7 @@ $stmtItens = $conn->prepare(
      LEFT JOIN colaborador c ON c.idcolaborador = pai.responsavel_id
      LEFT JOIN pre_alt_liberacao_itens pli ON pli.pre_alt_item_id = pai.id
      LEFT JOIN status_imagem sdest ON sdest.idstatus = pli.status_destino_id
-     WHERE pai.pre_alt_lote_id = ?
+     WHERE pai.pre_alt_lote_id = ? AND " . pre_alt_filtro_itens_triagem('pai') . "
      ORDER BY
         ico.idimagens_cliente_obra ASC,
         pai.entrega_id ASC,

@@ -1565,7 +1565,7 @@
     const status = item.execucao.status;
     const responsavel = personName(item.responsavel_operacional_id);
     $("ap-transfer-summary").textContent =
-      `${item.imagem_nome} · ${responsavel}. A função manterá o status ${status}.${item.execucao.situacao === "AGUARDANDO_INICIO" ? " O novo responsável poderá iniciar o ajuste quando começar o trabalho." : ""}`;
+      `${item.imagem_nome} · ${responsavel}. A função manterá o status ${status}.${item.execucao.situacao === "AGUARDANDO_INICIO" ? " O novo responsável poderá iniciar o trabalho quando estiver pronto." : ""}`;
     transferError.hidden = true;
     transferSubmit.disabled = false;
     transferDialog.showModal();

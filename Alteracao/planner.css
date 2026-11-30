@@ -399,6 +399,9 @@ body {
 }
 .planner-day-header {
   display: flex;
+  flex-wrap: wrap;
+  position: relative;
+  z-index: 1;
   align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
@@ -436,6 +439,75 @@ body {
   font-size: 10px;
   white-space: nowrap;
 }
+.planner-day-status {
+  position: relative;
+  display: flex;
+  flex: 0 0 100%;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 5px;
+}
+.planner-day-segment {
+  flex-basis: 0;
+  min-width: 0;
+  background: #8290a3;
+  cursor: default;
+}
+.planner-day-segment:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.planner-day-segment:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.planner-day-segment:only-child {
+  border-radius: 5px;
+}
+.planner-day-segment:focus-visible {
+  outline: 2px solid var(--planner-text);
+  outline-offset: 2px;
+}
+.segment-hold {
+  background: #cb5148;
+}
+.segment-working {
+  background: #e6a025;
+}
+.segment-approval {
+  background: #5385df;
+}
+.segment-render {
+  background: #299bb5;
+}
+.segment-adjustment {
+  background: #d45b32;
+}
+.segment-adjusted {
+  background: #9260d6;
+}
+.segment-done {
+  background: #2b9b70;
+}
+.planner-day-tooltip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 2;
+  padding: 6px 8px;
+  border: 1px solid var(--planner-border);
+  border-radius: 5px;
+  background: var(--planner-panel);
+  color: var(--planner-text);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.planner-day-segment:hover .planner-day-tooltip,
+.planner-day-segment:focus .planner-day-tooltip {
+  display: block;
+}
 .planner-card-list {
   display: flex;
   flex-direction: column;
@@ -452,6 +524,37 @@ body {
   border-radius: 7px;
   flex-shrink: 0;
   overflow: hidden;
+}
+/* A cor reforça o status e preserva a leitura nos dois temas. */
+.planner-card {
+  --card-status-color: #8290a3;
+  background: color-mix(
+    in srgb,
+    var(--card-status-color) 17%,
+    var(--planner-card)
+  );
+  border-left: 2px solid var(--card-status-color);
+}
+.card-status-hold {
+  --card-status-color: #cb5148;
+}
+.card-status-working {
+  --card-status-color: #e6a025;
+}
+.card-status-approval {
+  --card-status-color: #5385df;
+}
+.card-status-render {
+  --card-status-color: #299bb5;
+}
+.card-status-adjustment {
+  --card-status-color: #d45b32;
+}
+.card-status-adjusted {
+  --card-status-color: #9260d6;
+}
+.card-status-done {
+  --card-status-color: #2b9b70;
 }
 .planner-card:hover {
   border-color: var(--planner-accent);

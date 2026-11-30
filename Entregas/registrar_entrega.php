@@ -234,7 +234,7 @@ try {
         $assunto = 'Entrega ' . $status_nome . ' concluída';
         $tipo = 'entrega';
         $status_acomp = 'pendente';
-        $data_today = date('Y-m-d');
+        $data_today = date('Y-m-d H:i:s');
         if ($insertAcompStmt) {
             $insertAcompStmt->bind_param('issiiss', $obra_id, $assunto, $data_today, $next_ordem, $entrega_id, $tipo, $status_acomp);
             $insertAcompStmt->execute();

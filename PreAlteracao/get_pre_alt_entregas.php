@@ -76,7 +76,7 @@ $sql = "
     JOIN obra o ON o.idobra = l.obra_id
     LEFT JOIN cliente cli ON cli.idcliente = o.cliente
     JOIN status_imagem si ON si.idstatus = l.status_id
-    LEFT JOIN pre_alt_itens i ON i.pre_alt_lote_id = l.id
+    LEFT JOIN pre_alt_itens i ON i.pre_alt_lote_id = l.id AND " . pre_alt_filtro_itens_triagem('i') . "
     LEFT JOIN pre_alt_liberacao_itens pli ON pli.pre_alt_item_id = i.id
     LEFT JOIN pre_alt_diagramas d ON d.pre_alt_lote_id = l.id
     LEFT JOIN pre_alt_cliente_interacoes ultci ON ultci.id = (
@@ -208,6 +208,7 @@ $sqlComentarios = "
         FROM comentarios_imagem
         GROUP BY ap_imagem_id
     ) cm ON cm.ap_imagem_id = pv.historico_id
+    WHERE " . pre_alt_filtro_itens_triagem('pai') . "
     ORDER BY pai.pre_alt_lote_id ASC, comment_count DESC, ico.imagem_nome ASC
 ";
 $resComentarios = $conn->query($sqlComentarios);

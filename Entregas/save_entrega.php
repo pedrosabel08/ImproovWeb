@@ -171,7 +171,7 @@ try {
     } else {
         $assunto = "Nova entrega registrada para o status " . ($status_code ?: $status_id) . ", com " . $num_images . " imagens.";
     }
-    $data_today = date('Y-m-d');
+    $data_today = date('Y-m-d H:i:s');
     // Inserir acompanhamento não-pendente (campo status vazio) porque este acompanhamento não será atualizado
     $insertAcomp = $conn->prepare("INSERT INTO acompanhamento_email (obra_id, colaborador_id, assunto, data, ordem, entrega_id, tipo, status) VALUES (?, NULL, ?, ?, ?, ?, 'entrega', '')");
     if ($insertAcomp) {

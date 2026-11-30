@@ -84,7 +84,7 @@ $conn->close();
                     <button type="button" class="planner-icon-btn" id="semana-proxima" aria-label="Próxima semana"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
                     <button type="button" class="planner-text-btn" id="semana-atual">Semana atual</button>
                 </div>
-                <div class="planner-filter-actions"><label class="planner-check"><input type="checkbox" id="ocultar-concluidas"> Ocultar concluídas</label><button type="button" class="planner-text-btn" id="btn-limpar-filtros">Limpar filtros</button><a class="planner-edit" id="editar-planejamento" href="../Entregas/"><i class="fa-solid fa-pen" aria-hidden="true"></i> Editar planejamento</a></div>
+                <div class="planner-filter-actions"><label class="planner-check"><input type="checkbox" id="somente-atrasadas"> Somente atrasadas</label><label class="planner-check"><input type="checkbox" id="ocultar-concluidas"> Ocultar concluídas</label><button type="button" class="planner-text-btn" id="btn-limpar-filtros">Limpar filtros</button><a class="planner-edit" id="editar-planejamento" href="../Entregas/"><i class="fa-solid fa-pen" aria-hidden="true"></i> Editar planejamento</a></div>
             </div>
         </section>
 
@@ -109,6 +109,7 @@ $conn->close();
                 <div id="planner-exceptional" hidden></div>
             </div>
         </section>
+        <section id="overdue-content" class="planner-render" aria-label="Alterações atrasadas" hidden><p class="planner-panel-help">Alterações não concluídas com dia de execução confirmado anterior a hoje, em todas as semanas.</p><div id="overdue-cards" class="planner-render-grid"></div></section>
         <section id="render-content" class="planner-render" role="tabpanel" aria-labelledby="tab-render" hidden><p class="planner-panel-help">Render em Alta mantém seu fluxo operacional e não utiliza os dias do planner de alterações.</p><div id="render-cards" class="planner-render-grid"></div></section>
     </div><!-- /.container -->
 

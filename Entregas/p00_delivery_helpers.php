@@ -217,7 +217,7 @@ function improov_p00_register_handoff_for_image(mysqli $conn, int $imageId, ?int
 
     $ordem = improov_p00_next_acompanhamento_ordem($conn, $obraId);
     $assunto = 'Handoff P00 disponível para a obra ' . ((string) ($image['nomenclatura'] ?? ('#' . $obraId))) . '.';
-    $data = date('Y-m-d');
+    $data = date('Y-m-d H:i:s');
     $tipo = 'P00_HANDOFF';
     $status = 'pendente';
     $metadataJson = json_encode([

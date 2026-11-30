@@ -673,8 +673,8 @@ function flow_janela_criar_ciclo_aguardando_inicio(mysqli $conn, int $funcaoImag
     }
     $item->close();
     flow_janela_registrar_evento($conn, $cicloId, 'CICLO_CRIADO', [
-        'status_tarefa_anterior' => $cicloTransferidoId === null ? 'Em aprovação' : 'Ajuste',
-        'status_tarefa_novo' => 'Ajuste',
+        'status_tarefa_anterior' => $cicloTransferidoId === null ? 'Em aprovação' : $unidade['tarefa_principal']['status'],
+        'status_tarefa_novo' => $unidade['tarefa_principal']['status'],
         'responsavel_novo_id' => $responsavel,
         'ator_colaborador_id' => $atorColaboradorId,
         'ator_usuario_id' => $atorUsuarioId,
@@ -1106,8 +1106,10 @@ function flow_janela_transferir_responsavel(
     $statusTarefa = $unidade['tarefa_principal']['status'];
     $aguardaInicio = $ciclo['situacao'] === 'AGUARDANDO_INICIO';
     if ($aguardaInicio) {
-        if ($statusTarefa !== 'Ajuste' || count($unidade['membros']) !== 1) {
-            throw new DomainException('O ciclo aguardando início não corresponde a um ajuste individual.');
+        $alteracaoPlanejadaNaoIniciada = $statusTarefa === 'Não iniciado' && $contextoPlanejamento !== null
+            && (int) $ciclo['entrega_item_id'] === (int) $contextoPlanejamento['entrega_item_id'];
+        if (($statusTarefa !== 'Ajuste' && !$alteracaoPlanejadaNaoIniciada) || count($unidade['membros']) !== 1) {
+            throw new DomainException('O ciclo aguardando início não corresponde a uma tarefa individual elegível.');
         }
     } else {
         flow_wip_assert_novo_inicio($conn, $novoResponsavelId);

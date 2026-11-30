@@ -1,5 +1,19 @@
 <?php
 
+/** Mantém a triagem original como uma única imagem quando houve nova classificação na entrega. */
+function pre_alt_filtro_itens_triagem(string $alias): string
+{
+    if (!preg_match('/^[a-z][a-z0-9_]*$/i', $alias)) {
+        throw new InvalidArgumentException('Alias de item inválido.');
+    }
+    return "NOT ($alias.review_batch_item_id IS NULL AND $alias.entrega_item_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM pre_alt_itens original
+            JOIN pre_alt_liberacao_itens anterior ON anterior.pre_alt_item_id=original.id
+            WHERE original.pre_alt_lote_id=$alias.pre_alt_lote_id AND original.imagem_id=$alias.imagem_id
+              AND original.review_batch_item_id IS NOT NULL AND original.resultado='SEM_ALTERACAO'
+              AND anterior.status_destino_id=6))";
+}
+
 function pre_alt_ensure_schema(mysqli $conn): void
 {
     static $ensured = false;
@@ -398,7 +412,7 @@ function pre_alt_recalcular_status_lote(mysqli $conn, int $loteId, ?string $batc
             SUM(CASE WHEN pli.id IS NULL AND (pai.resultado = 'AGUARDANDO_CLIENTE' OR pai.necessita_retorno = 1) THEN 1 ELSE 0 END) AS aguardando
          FROM pre_alt_itens pai
          LEFT JOIN pre_alt_liberacao_itens pli ON pli.pre_alt_item_id = pai.id
-         WHERE pai.pre_alt_lote_id = ?"
+         WHERE pai.pre_alt_lote_id = ? AND " . pre_alt_filtro_itens_triagem('pai')
     );
     if (!$stmt) {
         return 'EM_TRIAGEM';

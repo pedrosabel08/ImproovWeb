@@ -23,7 +23,7 @@ function flow_metadata_catalog(): array
         'pre-alteracao' => ['Pré-Alteração | Flow', 'Análise e planejamento de solicitações de alteração.', 'PreAlteracao/', ['PreAlteracao/index.php']],
         'alteracao' => ['Alterações | Flow', 'Agenda semanal para execução e acompanhamento de alterações de imagens.', 'Alteracao/', ['Alteracao/index.php']],
         'tv-dashboard' => ['TV Dashboard | Flow', 'Visão da produção e acompanhamento de metas da equipe.', 'TvDashboard/', ['TvDashboard/index.php']],
-        'entregas' => ['Entregas | Flow', 'Planejamento e acompanhamento das entregas de projetos.', 'Entregas/', ['Entregas/index.php']],
+        'entregas' => ['Central de Entregas | Flow', 'Central de planejamento e acompanhamento das entregas de projetos.', 'Entregas/', ['Entregas/index.php']],
         'gestao' => ['Gestão de Projetos | Flow', 'Visão integrada do planejamento e da gestão de projetos.', 'Gestao/', ['Gestao/index.php']],
         'tela-gerencial' => ['Tela Gerencial | Flow', 'Indicadores para acompanhamento da operação e da produção.', 'TelaGerencial/', ['TelaGerencial/index.php']],
         'metas-tv' => ['Metas TV | Flow', 'Organização de metas para acompanhamento da produção.', 'AdminMetas/', ['AdminMetas/index.php']],

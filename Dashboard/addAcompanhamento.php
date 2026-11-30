@@ -1,5 +1,7 @@
 <?php
+
 require_once __DIR__ . '/../conexao.php';
+require_once __DIR__ . '/../helpers/acompanhamento_data.php';
 header('Content-Type: application/json');
 
 // Dados recebidos
@@ -46,8 +48,13 @@ if ($desc) {
     if ($id) {
         // UPDATE: only update 'data' if it was explicitly provided in the request
         if ($data) {
-            $stmt = $conn->prepare("UPDATE acompanhamento_email SET assunto = ?, data = ?, tipo = ? WHERE idacompanhamento_email = ? AND obra_id = ?");
-            $stmt->bind_param("sssis", $assunto, $data, $tipo, $id, $obra_id);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $data)) {
+                $stmt = $conn->prepare("UPDATE acompanhamento_email SET assunto = ?, data = TIMESTAMP(?, TIME(data)), tipo = ? WHERE idacompanhamento_email = ? AND obra_id = ?");
+            } else {
+                $data = acompanhamento_data_com_hora($data);
+                $stmt = $conn->prepare("UPDATE acompanhamento_email SET assunto = ?, data = ?, data_horario_conhecido = 1, tipo = ? WHERE idacompanhamento_email = ? AND obra_id = ?");
+            }
+            $stmt->bind_param("sssii", $assunto, $data, $tipo, $id, $obra_id);
         } else {
             $stmt = $conn->prepare("UPDATE acompanhamento_email SET assunto = ?, tipo = ? WHERE idacompanhamento_email = ? AND obra_id = ?");
             $stmt->bind_param("ssii", $assunto, $tipo, $id, $obra_id);
@@ -59,13 +66,16 @@ if ($desc) {
             exit;
         }
 
+        $data = acompanhamento_data_com_hora($data);
         $next_ordem = 1;
         $stmtOrdem = $conn->prepare("SELECT IFNULL(MAX(ordem),0)+1 AS next_ordem FROM acompanhamento_email WHERE obra_id = ?");
         if ($stmtOrdem) {
             $stmtOrdem->bind_param('i', $obra_id);
             $stmtOrdem->execute();
             $r = $stmtOrdem->get_result()->fetch_assoc();
-            if ($r && isset($r['next_ordem'])) $next_ordem = intval($r['next_ordem']);
+            if ($r && isset($r['next_ordem'])) {
+                $next_ordem = intval($r['next_ordem']);
+            }
             $stmtOrdem->close();
         }
 

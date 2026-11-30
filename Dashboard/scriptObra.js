@@ -451,9 +451,10 @@ function formatarData(data) {
     const s = String(data).trim();
     // Accept already formatted dates (DD/MM/YYYY)
     if (s.indexOf("/") !== -1) return s;
-    const partes = s.split("-");
+    const [dia, hora] = s.split(/[ T]/);
+    const partes = dia.split("-");
     if (partes.length < 3) return s;
-    const dataFormatada = `${partes[2]}/${partes[1]}/${partes[0]}`;
+    const dataFormatada = `${partes[2]}/${partes[1]}/${partes[0]}${hora ? ` ${hora.slice(0, 5)}` : ""}`;
     return dataFormatada;
   } catch (e) {
     return "-";

@@ -83,7 +83,9 @@ $perfilData = $result2->fetch_assoc();
 
 $stmt2->close();
 $conn->close();
-if (empty($_SESSION['profile_csrf'])) $_SESSION['profile_csrf'] = bin2hex(random_bytes(32));
+if (empty($_SESSION['profile_csrf'])) {
+    $_SESSION['profile_csrf'] = bin2hex(random_bytes(32));
+}
 $profileCsrf = $_SESSION['profile_csrf'];
 ?>
 
@@ -124,7 +126,7 @@ $conn->close();
 
     include 'sidebar.php';
 
-    ?>
+?>
     <main class="container user-page"><header class="profile-header"><div><h1>Meu perfil</h1><p>Gerencie suas informações pessoais e preferências.</p></div><button class="profile-button primary" id="saveProfile" type="submit" form="userForm" disabled><canvas class="save-orb" data-thinking-orb data-orb-state="composing" data-orb-size="20" data-orb-theme="auto" aria-label="Salvando alterações" hidden></canvas><span>Salvar alterações</span></button></header>
 <form id="userForm" class="user-form" enctype="multipart/form-data" novalidate><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($profileCsrf, ENT_QUOTES, 'UTF-8') ?>"><section class="profile-identity" aria-label="Identificação do colaborador"><div class="avatar-block"><?php if (!empty($userData['thumb'])): ?><img id="avatarPreview" src="<?= htmlspecialchars($userData['thumb'], ENT_QUOTES, 'UTF-8') ?>" alt="Foto de perfil" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="avatar-initial" hidden><?= htmlspecialchars(mb_strtoupper(mb_substr($userData['nome_usuario'] ?? '', 0, 1, 'UTF-8'))) ?></div><?php else: ?><div id="avatarPreview" class="avatar-initial"><?= htmlspecialchars(mb_strtoupper(mb_substr($userData['nome_usuario'] ?? '', 0, 1, 'UTF-8'))) ?></div><?php endif; ?></div><div class="identity-copy"><strong id="identityName"><?= htmlspecialchars($userData['nome_usuario'] ?? '') ?></strong><?php if (!empty($_SESSION['cargo_colaborador'])): ?><span><?= htmlspecialchars($_SESSION['cargo_colaborador']) ?></span><?php endif; ?><span id="identityEmail"><?= htmlspecialchars($userData['email'] ?? '') ?></span></div><label class="profile-button secondary file-label" for="thumb"><svg data-icon="camera" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3"/></svg>Alterar foto</label><input type="file" name="thumb" id="thumb" accept="image/jpeg,image/png,image/webp,image/gif" class="visually-hidden"></section><nav class="profile-tabs" role="tablist" aria-label="Configurações do perfil"><button type="button" role="tab" id="tab-pessoais" aria-controls="panel-pessoais" aria-selected="true" tabindex="0"><svg data-icon="user-round" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>Dados pessoais</button><button type="button" role="tab" id="tab-endereco" aria-controls="panel-endereco" aria-selected="false" tabindex="-1"><svg data-icon="map-pin" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Endereço</button><button type="button" role="tab" id="tab-empresarial" aria-controls="panel-empresarial" aria-selected="false" tabindex="-1"><svg data-icon="building-2" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18M6 12H4a2 2 0 0 0-2 2v8h20v-8a2 2 0 0 0-2-2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/></svg>Dados empresariais</button><button type="button" role="tab" id="tab-profissional" aria-controls="panel-profissional" aria-selected="false" tabindex="-1"><svg data-icon="briefcase" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>Perfil profissional</button><button type="button" role="tab" id="tab-seguranca" aria-controls="panel-seguranca" aria-selected="false" tabindex="-1"><svg data-icon="shield-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg>Segurança</button></nav><section class="profile-panel" id="panel-pessoais" role="tabpanel" aria-labelledby="tab-pessoais" ><h2>Dados pessoais</h2><div class="profile-grid"><div class="form-group field-nome">
                     <label for="nome">Nome:</label>
@@ -236,12 +238,12 @@ $conn->close();
                     <label for="modalidade">Modalidade:</label>
                     <select name="modalidade" id="modalidade">
                         <?php
-                        $modalidades = ['Presencial', 'Híbrido', 'Remoto'];
-                        foreach ($modalidades as $modo) {
-                            $selected = ($perfilData['modalidade'] ?? '') === $modo ? 'selected' : '';
-                            echo "<option value=\"$modo\" $selected>$modo</option>";
-                        }
-                        ?>
+                    $modalidades = ['Presencial', 'Híbrido', 'Remoto'];
+foreach ($modalidades as $modo) {
+    $selected = ($perfilData['modalidade'] ?? '') === $modo ? 'selected' : '';
+    echo "<option value=\"$modo\" $selected>$modo</option>";
+}
+?>
                     </select>
                 </div><div class="form-group field-tamanho_camisa">
                     <label for="tamanho_camisa">Tamanho da Camisa:</label>

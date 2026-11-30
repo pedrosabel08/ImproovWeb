@@ -11,8 +11,9 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function formatarData(data) {
-  const partes = data.split("-");
-  const dataFormatada = `${partes[2]}/${partes[1]}/${partes[0]}`;
+  const [dia, hora] = String(data).split(/[ T]/);
+  const partes = dia.split("-");
+  const dataFormatada = `${partes[2]}/${partes[1]}/${partes[0]}${hora ? ` ${hora.slice(0, 5)}` : ""}`;
   return dataFormatada;
 }
 
@@ -51,14 +52,19 @@ function renderTrend(elementId, current, previous) {
   if (!el) return;
   if (!previous || previous === 0) {
     el.className = "kpi-trend is-flat";
-    el.innerHTML = '<i class="fa-solid fa-minus"></i><span>sem histórico</span>';
+    el.innerHTML =
+      '<i class="fa-solid fa-minus"></i><span>sem histórico</span>';
     return;
   }
   const delta = ((current - previous) / Math.abs(previous)) * 100;
   const isUp = delta > 0.5;
   const isDown = delta < -0.5;
   const sign = isUp ? "+" : "";
-  const icon = isUp ? "fa-arrow-trend-up" : isDown ? "fa-arrow-trend-down" : "fa-minus";
+  const icon = isUp
+    ? "fa-arrow-trend-up"
+    : isDown
+      ? "fa-arrow-trend-down"
+      : "fa-minus";
   const cls = isUp ? "is-up" : isDown ? "is-down" : "is-flat";
   el.className = `kpi-trend ${cls}`;
   el.innerHTML = `<i class="fa-solid ${icon}"></i><span>${sign}${delta.toFixed(1)}%</span>`;
@@ -70,12 +76,12 @@ fetch("atualizarValores.php")
     if (data && data.length > 0) {
       const valores = data[0];
 
-      const totalOrcamento      = Number(valores.total_orcamento      || 0);
-      const totalProducao       = Number(valores.total_producao        || 0);
-      const obrasAtivas         = Number(valores.obras_ativas          || 0);
-      const producaoMesAtual    = Number(valores.producao_mes_atual    || 0);
+      const totalOrcamento = Number(valores.total_orcamento || 0);
+      const totalProducao = Number(valores.total_producao || 0);
+      const obrasAtivas = Number(valores.obras_ativas || 0);
+      const producaoMesAtual = Number(valores.producao_mes_atual || 0);
       const producaoMesAnterior = Number(valores.producao_mes_anterior || 0);
-      const obrasAtivas3mAgo    = Number(valores.obras_ativas_3m_ago   || 0);
+      const obrasAtivas3mAgo = Number(valores.obras_ativas_3m_ago || 0);
 
       if (!isNaN(totalOrcamento)) {
         setTextContent("total_orcamentos", formatCurrency(totalOrcamento));
@@ -88,7 +94,7 @@ fetch("atualizarValores.php")
       setTextContent("obras_ativas", String(obrasAtivas));
 
       renderTrend("trend_producao", producaoMesAtual, producaoMesAnterior);
-      renderTrend("trend_obras",    obrasAtivas,      obrasAtivas3mAgo);
+      renderTrend("trend_obras", obrasAtivas, obrasAtivas3mAgo);
     } else {
       console.error("Dados não encontrados");
     }
@@ -96,7 +102,6 @@ fetch("atualizarValores.php")
   .catch((error) => {
     console.error("Erro ao buscar dados:", error);
   });
-
 
 let chartInstance = null;
 

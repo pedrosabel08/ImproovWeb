@@ -1,109 +1,21 @@
-function buscaEndereco(cep) {
-    if (cep.length == 8) {
-        $.ajax({
-            type: "GET",
-            dataType: "json",
-            url: "https://viacep.com.br/ws/" + cep + "/json/",
-            success: function (data) {
-                if (data.bairro != null) {
-                    document.getElementById('bairro').value = data.bairro;
-                    document.getElementById('rua').value = data.logradouro;
-                    document.getElementById('uf').value = data.uf;
-                    document.getElementById('localidade').value = data.localidade;
-                }
-            }
-        });
-    }
-}
-function buscaEnderecoCNPJ(cep) {
-    if (cep.length == 8) {
-        $.ajax({
-            type: "GET",
-            dataType: "json",
-            url: "https://viacep.com.br/ws/" + cep + "/json/",
-            success: function (data) {
-                if (data.bairro != null) {
-                    document.getElementById('bairro_cnpj').value = data.bairro;
-                    document.getElementById('rua_cnpj').value = data.logradouro;
-                    document.getElementById('uf_cnpj').value = data.uf;
-                    document.getElementById('localidade_cnpj').value = data.localidade;
-                }
-            }
-        });
-    }
-}
-
-document.getElementById("userForm").addEventListener("submit", function (e) {
-    e.preventDefault(); // Impede o envio padrão do formulário
-
-    // Cria um objeto FormData com os dados do formulário
-    let formData = new FormData(this);
-
-    for (let [key, value] of formData.entries()) {
-        console.log(key, value); // Exibe o nome do campo e o valor
-    }
-    // Envia os dados via AJAX
-    fetch("updateInfos.php", {
-        method: "POST",
-        body: formData
-    })
-        .then(response => response.json())
-        .then(data => {
-            // Exibe a mensagem com Toastify
-            Toastify({
-                text: data.message,
-                duration: 3000,
-                close: true,
-                gravity: "top", // Posição do toast
-                position: "center", // Centralizado na tela
-                backgroundColor: data.success ? "green" : "red", // Verde para sucesso, vermelho para erro
-            }).showToast();
-
-            // Opcional: limpar os campos ou realizar outras ações após a resposta
-            if (data.success) {
-                // setTimeout(function () {
-                //     window.location.reload(); // Recarrega a página
-                // }, 3000); // Aguarda o tempo do Toastify (3 segundos)
-
-            }
-        })
-        .catch(error => {
-            // Exibe erro genérico
-            Toastify({
-                text: "Erro ao atualizar as informações. Tente novamente.",
-                duration: 3000,
-                close: true,
-                gravity: "top",
-                position: "center",
-                backgroundColor: "red",
-            }).showToast();
-        });
-});
-
-// Preview para o input de thumb
-const thumbInput = document.getElementById('thumb');
-if (thumbInput) {
-    thumbInput.addEventListener('change', function (e) {
-        const file = this.files && this.files[0];
-        const preview = document.getElementById('avatarPreview');
-        if (file && preview) {
-            const reader = new FileReader();
-            reader.onload = function (ev) {
-                if (preview.tagName.toLowerCase() === 'img') {
-                    preview.src = ev.target.result;
-                } else {
-                    // replace inner HTML with img
-                    preview.innerHTML = '';
-                    const img = document.createElement('img');
-                    img.src = ev.target.result;
-                    img.style.width = '84px';
-                    img.style.height = '84px';
-                    img.style.borderRadius = '50%';
-                    preview.parentNode.replaceChild(img, preview);
-                    img.id = 'avatarPreview';
-                }
-            };
-            reader.readAsDataURL(file);
-        }
-    });
-}
+(() => {
+  const form = document.getElementById('userForm'), passwordForm = document.getElementById('passwordForm');
+  const save = document.getElementById('saveProfile'), tabs = [...document.querySelectorAll('[role=tab]')];
+  const notice = (type, message) => window.FlowAlert?.[type]({ message });
+  function activate(tab, focus = false) { tabs.forEach(t => { const selected = t === tab; t.setAttribute('aria-selected', selected); t.tabIndex = selected ? 0 : -1; document.getElementById(t.getAttribute('aria-controls')).hidden = !selected; }); if (focus) tab.focus(); }
+  tabs.forEach((tab, i) => { tab.addEventListener('click', () => activate(tab)); tab.addEventListener('keydown', e => { let n = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1; if (n >= 0) { e.preventDefault(); activate(tabs[n], true); } }); });
+  const snapshot = () => JSON.stringify([...form.elements].filter(e => e.name && e.type !== 'file' && e.name !== 'csrf_token').map(e => [e.name, e.value]));
+  let baseline = snapshot(), busy = false, photoChanged = false;
+  const dirty = () => snapshot() !== baseline || photoChanged;
+  function refresh() { save.disabled = busy || !dirty(); }
+  form.addEventListener('input', e => { e.target.removeAttribute('aria-invalid'); refresh(); }); form.addEventListener('change', refresh);
+  window.addEventListener('beforeunload', e => { if (dirty() || [...passwordForm.querySelectorAll('input:not([type=hidden])')].some(input => input.value)) { e.preventDefault(); e.returnValue = ''; } });
+  document.getElementById('thumb').addEventListener('change', function () { const file = this.files[0]; photoChanged = !!file; if (file) { if (!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type) || file.size > 5 * 1024 * 1024) { this.value=''; photoChanged=false; notice('warning','Escolha uma imagem JPG, PNG, WEBP ou GIF de até 5 MB.'); } else { const preview=document.getElementById('avatarPreview'), img=document.createElement('img'); img.id='avatarPreview'; img.alt='Foto de perfil'; img.src=URL.createObjectURL(file); preview.replaceWith(img); } } refresh(); });
+  function validate(target) { for (const field of target.querySelectorAll('input,select,textarea')) { if (!field.checkValidity()) { field.setAttribute('aria-invalid','true'); const panel=field.closest('[role=tabpanel]'); if (panel) activate(document.getElementById(panel.getAttribute('aria-labelledby'))); field.focus(); notice('warning', 'Verifique os campos obrigatórios e os valores informados.'); return false; } } return true; }
+  form.addEventListener('submit', async e => { e.preventDefault(); if (busy || !dirty() || !validate(form)) return; busy=true; refresh(); form.inert=true; const orb=save.querySelector('.save-orb'); orb.hidden=false; save.setAttribute('aria-busy','true'); const submitted=snapshot(); try { const response=await fetch('updateInfos.php',{method:'POST',body:new FormData(form),headers:{Accept:'application/json'}}); const data=await response.json(); if (!response.ok || !data.success) throw new Error(data.message || 'Não foi possível salvar as alterações.'); baseline=submitted; photoChanged=false; document.getElementById('thumb').value=''; document.getElementById('identityName').textContent=form.elements.nome.value; document.getElementById('identityEmail').textContent=form.elements.email.value; notice('success',data.message); } catch(err) { notice('error',err.message || 'Não foi possível salvar as alterações.'); } finally { busy=false; form.inert=false; orb.hidden=true; save.removeAttribute('aria-busy'); refresh(); } });
+  passwordForm.addEventListener('submit', async e => { e.preventDefault(); if (!validate(passwordForm)) return; const n=passwordForm.elements.nova_senha, c=passwordForm.elements.confirmacao; if (n.value !== c.value) { c.setAttribute('aria-invalid','true'); c.focus(); notice('warning','A confirmação deve ser igual à nova senha.'); return; } const button=passwordForm.querySelector('[type=submit]'); if (button.disabled) return; button.disabled=true; button.textContent='Alterando senha…'; try { const response=await fetch('alterarSenhaPerfil.php',{method:'POST',body:new FormData(passwordForm),headers:{Accept:'application/json'}}); const data=await response.json(); if(!response.ok || !data.success) throw new Error(data.message); passwordForm.reset(); notice('success',data.message); } catch(err) { notice('error',err.message || 'Não foi possível alterar a senha.'); } finally { button.disabled=false; button.textContent='Alterar senha'; } });
+  document.querySelectorAll('.password-toggle').forEach(button => button.addEventListener('click',() => { const input=button.previousElementSibling, show=input.type==='password'; input.type=show?'text':'password'; button.setAttribute('aria-pressed',show); button.setAttribute('aria-label',(show?'Ocultar ':'Mostrar ')+input.labels[0].textContent.toLowerCase()); button.classList.toggle('is-visible', show); }));
+  async function lookup(cep, suffix='') { if (!/^\d{8}$/.test(cep)) return; try { const response=await fetch('https://viacep.com.br/ws/'+cep+'/json/'); const data=await response.json(); if(data.erro) return; for(const [name,key] of [['bairro','bairro'],['rua','logradouro'],['uf','uf'],['localidade','localidade']]) document.getElementById(name+suffix).value=data[key] || ''; refresh(); } catch (_) { notice('warning','Não foi possível consultar o CEP. Preencha o endereço manualmente.'); } }
+  window.buscaEndereco = cep => lookup(cep); window.buscaEnderecoCNPJ = cep => lookup(cep,'_cnpj');
+  refresh();
+})();

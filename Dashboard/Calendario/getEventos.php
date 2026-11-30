@@ -72,7 +72,7 @@ $stmt2->close();
 $sql4 = "SELECT 
         idacompanhamento_email AS id,
         assunto AS descricao,
-        data AS start,
+        CASE WHEN data_horario_conhecido = 0 THEN DATE_FORMAT(data, '%Y-%m-%d') ELSE DATE_FORMAT(data, '%Y-%m-%dT%H:%i:%s') END AS start,
         'Acompanhamento' AS tipo_evento
     FROM acompanhamento_email  
     WHERE obra_id = ?

@@ -1,4 +1,5 @@
 <?php
+
 require_once __DIR__ . '/../config/session_bootstrap.php';
 // session_start();
 header('Content-Type: application/json; charset=utf-8');
@@ -27,7 +28,9 @@ try {
     $stmt = $conn->prepare($sql);
     $stmt->bind_param('issi', $obra_id, $registro_data, $observacoes, $criado_por);
     $ok = $stmt->execute();
-    if (!$ok) throw new Exception($stmt->error);
+    if (!$ok) {
+        throw new Exception($stmt->error);
+    }
     $newId = $stmt->insert_id;
 
     // --- After insert: notify finalizadores (funcao_id = 4) of this obra via Slack ---
@@ -35,12 +38,18 @@ try {
     function load_env_from_scripts()
     {
         $envPath = __DIR__ . '/../scripts/.env';
-        if (!is_file($envPath)) return;
+        if (!is_file($envPath)) {
+            return;
+        }
         $lines = @file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-        if (!$lines) return;
+        if (!$lines) {
+            return;
+        }
         foreach ($lines as $line) {
             $line = trim($line);
-            if ($line === '' || $line[0] === '#') continue;
+            if ($line === '' || $line[0] === '#') {
+                continue;
+            }
             if (preg_match('/^([A-Z0-9_]+)\s*=\s*(.*)$/', $line, $m)) {
                 $val = $m[2];
                 $val = trim($val, " \t\r\n\"'");
@@ -53,23 +62,33 @@ try {
     function send_simple_slack_dm($colaborador_id, $obra_label, $original_name = null)
     {
         global $conn;
-        if (!isset($conn) || !$colaborador_id) return false;
+        if (!isset($conn) || !$colaborador_id) {
+            return false;
+        }
         // load env
         load_env_from_scripts();
         $token = getenv('SLACK_TOKEN') ?: null;
-        if (!$token) return false;
+        if (!$token) {
+            return false;
+        }
 
         $stmt = $conn->prepare('SELECT nome_slack, nome_usuario FROM usuario WHERE idcolaborador = ? LIMIT 1');
-        if (!$stmt) return false;
+        if (!$stmt) {
+            return false;
+        }
         $stmt->bind_param('i', $colaborador_id);
         $stmt->execute();
         $res = $stmt->get_result();
         $row = $res ? $res->fetch_assoc() : null;
         $stmt->close();
-        if (!$row) return false;
+        if (!$row) {
+            return false;
+        }
         $nome_slack = $row['nome_slack'] ?? null;
         $nome = $row['nome_usuario'] ?? null;
-        if (!$nome_slack) return false;
+        if (!$nome_slack) {
+            return false;
+        }
 
         $looksLikeUserId = preg_match('/^[UW][A-Z0-9]+$/', $nome_slack) === 1;
         $userId = null;
@@ -100,7 +119,9 @@ try {
                     }
                 }
             }
-            if (!$userId) return false;
+            if (!$userId) {
+                return false;
+            }
         }
 
         $original = $original_name ?: '';
@@ -109,7 +130,9 @@ try {
         require_once __DIR__ . '/../FlowConnect/bootstrap.php';
         $flowConnectLogs = [];
         $flowConnectEventId = flow_connect_publish_legacy_immediate($conn, 'fotografico', 'fotografico.registro.criado', 'fotografico_registro', sha1($obra_label . '|' . $original . '|' . $colaborador_id), $text, (int) $colaborador_id, null, 'fotografico:registro:' . sha1($obra_label . '|' . $original) . ':colaborador:' . (int) $colaborador_id . ':v1', $flowConnectLogs);
-        if (flow_connect_legacy_should_bypass('fotografico', $flowConnectEventId)) return true;
+        if (flow_connect_legacy_should_bypass('fotografico', $flowConnectEventId)) {
+            return true;
+        }
 
         $payload = json_encode(['channel' => $userId, 'text' => $text]);
         $apiUrl = getenv('SLACK_API_URL') ?: 'https://slack.com/api/chat.postMessage';
@@ -123,7 +146,9 @@ try {
         ];
         $ctx = stream_context_create($opts);
         $res = @file_get_contents($apiUrl, false, $ctx);
-        if ($res === false) return false;
+        if ($res === false) {
+            return false;
+        }
         $resp = json_decode($res, true);
         return ($resp && !empty($resp['ok']));
     }
@@ -138,7 +163,9 @@ try {
             $stm->bind_param('i', $obra_id);
             $stm->execute();
             $rstm = $stm->get_result();
-            if ($rstm && $rown = $rstm->fetch_assoc()) $nomenclatura = $rown['nomenclatura'];
+            if ($rstm && $rown = $rstm->fetch_assoc()) {
+                $nomenclatura = $rown['nomenclatura'];
+            }
             $stm->close();
         }
         $sql = "SELECT fi.idfuncao_imagem, fi.colaborador_id FROM funcao_imagem fi JOIN imagens_cliente_obra ico ON ico.idimagens_cliente_obra = fi.imagem_id WHERE ico.obra_id = ? AND fi.funcao_id = 4 AND fi.colaborador_id IS NOT NULL";
@@ -150,17 +177,23 @@ try {
             if ($res) {
                 // prepare statement to create notificacoes (cards)
                 $insNotif = $conn->prepare("insert into notificacoes_gerais (colaborador_id, mensagem, data, lida, funcao_imagem_id) VALUES (?, ?, ?, 0, ?)");
-                if (!$insNotif) error_log('[add_fotografico_registro] prepare insNotif failed: ' . $conn->error);
+                if (!$insNotif) {
+                    error_log('[add_fotografico_registro] prepare insNotif failed: ' . $conn->error);
+                }
 
                 // prepared stmt to get nome_slack to deduplicate Slack DMs
                 $selNomeSlack = $conn->prepare("SELECT nome_slack FROM usuario WHERE idcolaborador = ? LIMIT 1");
-                if (!$selNomeSlack) error_log('[add_fotografico_registro] prepare selNomeSlack failed: ' . $conn->error);
+                if (!$selNomeSlack) {
+                    error_log('[add_fotografico_registro] prepare selNomeSlack failed: ' . $conn->error);
+                }
 
                 $slackSent = [];
                 while ($r = $res->fetch_assoc()) {
                     $colId = intval($r['colaborador_id']);
                     $funcaoImagemId = intval($r['idfuncao_imagem']);
-                    if (!$colId || !$funcaoImagemId) continue;
+                    if (!$colId || !$funcaoImagemId) {
+                        continue;
+                    }
 
                     // 1) create notificacao (card) for this funcao_imagem (use nomenclatura when available)
                     $obraRef = $nomenclatura ? $nomenclatura : 'Obra ' . $obra_id;
@@ -197,8 +230,12 @@ try {
                     $notify_results[$funcaoImagemId] = $okNotify ? true : false;
                 }
 
-                if ($insNotif) $insNotif->close();
-                if ($selNomeSlack) $selNomeSlack->close();
+                if ($insNotif) {
+                    $insNotif->close();
+                }
+                if ($selNomeSlack) {
+                    $selNomeSlack->close();
+                }
             }
             $s->close();
         }
@@ -233,14 +270,15 @@ try {
                 $stmtOrd->bind_param('i', $obra_id);
                 $stmtOrd->execute();
                 $rOrd = $stmtOrd->get_result()->fetch_assoc();
-                if ($rOrd && isset($rOrd['next_ordem'])) $ord = intval($rOrd['next_ordem']);
+                if ($rOrd && isset($rOrd['next_ordem'])) {
+                    $ord = intval($rOrd['next_ordem']);
+                }
                 $stmtOrd->close();
             }
 
             $assunto = 'Registrado novo fotográfico';
             // $mensagem = 'Foi registrado um novo fotográfico. ID registro: ' . $newId . '. Observações: ' . ($observacoes ?: '');
-            // coluna `data` é do tipo DATE — use apenas a parte de data
-            $dataAgora = date('Y-m-d');
+            $dataAgora = date('Y-m-d H:i:s');
             // try insert with common columns — include colaborador_id as NULL (many places expect this column)
             $insA = $conn->prepare("INSERT INTO acompanhamento_email (obra_id, colaborador_id, assunto, data, ordem, tipo) VALUES (?, ?, ?, ?, ?, 'fotografico')");
             if (!$insA) {

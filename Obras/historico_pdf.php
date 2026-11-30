@@ -41,7 +41,7 @@ function formatarDataPtBr($dateStr)
     if (!$dateStr) return '';
     try {
         $dt = new DateTime($dateStr);
-        return $dt->format('d/m/Y');
+        return $dt->format(strlen($dateStr) > 10 ? 'd/m/Y H:i' : 'd/m/Y');
     } catch (Exception $e) {
         return (string) $dateStr;
     }
@@ -67,7 +67,7 @@ if ($stmtObra) {
 
 // Buscar acompanhamentos (mesma fonte do frontend: acompanhamento_email)
 $acompanhamentos = [];
-$sql = 'SELECT idacompanhamento_email as id, assunto, data, ordem, tipo FROM acompanhamento_email WHERE obra_id = ? ORDER BY data DESC, idacompanhamento_email DESC';
+$sql = "SELECT idacompanhamento_email as id, assunto, CASE WHEN data_horario_conhecido = 0 THEN DATE_FORMAT(data, '%Y-%m-%d') ELSE CAST(data AS CHAR) END AS data, ordem, tipo FROM acompanhamento_email WHERE obra_id = ? ORDER BY acompanhamento_email.data DESC, idacompanhamento_email DESC";
 $stmt = $conn->prepare($sql);
 if (!$stmt) {
     http_response_code(500);

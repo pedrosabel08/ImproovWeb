@@ -123,6 +123,7 @@ function historicoRegistros(mysqli $conn, int $obraId): array
     foreach (['status', 'metadata', 'entrega_id', 'arquivo_id', 'colaborador_id'] as $column) {
         if (in_array($column, $columns, true)) $select[] = "ae.`$column`";
     }
+    if (in_array('data_horario_conhecido', $columns, true)) $select[] = 'ae.data_horario_conhecido';
     $join = '';
     if (in_array('colaborador_id', $columns, true)) {
         // O formulário manual legado grava colaborador_id=1 fixo. Não atribuir autoria falsa.
@@ -141,6 +142,8 @@ function historicoRegistros(mysqli $conn, int $obraId): array
     $deliveryIds = [];
     $fileIds = [];
     foreach ($rows as &$row) {
+        if (isset($row['data_horario_conhecido']) && !(int) $row['data_horario_conhecido'] && $row['data']) $row['data'] = substr($row['data'], 0, 10);
+        unset($row['data_horario_conhecido']);
         $metadata = json_decode($row['metadata'] ?? '', true);
         $row['metadata'] = is_array($metadata) ? $metadata : [];
         $row['categoria'] = historicoCategoria($row);

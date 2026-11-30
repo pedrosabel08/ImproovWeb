@@ -48,8 +48,9 @@ document.querySelectorAll(".titulo").forEach((titulo) => {
 });
 
 function formatarData(data) {
-  const partes = data.split("-");
-  const dataFormatada = `${partes[2]}/${partes[1]}/${partes[0]}`;
+  const [dia, hora] = String(data).split(/[ T]/);
+  const partes = dia.split("-");
+  const dataFormatada = `${partes[2]}/${partes[1]}/${partes[0]}${hora ? ` ${hora.slice(0, 5)}` : ""}`;
   return dataFormatada;
 }
 function formatarDataDiaMes(data) {

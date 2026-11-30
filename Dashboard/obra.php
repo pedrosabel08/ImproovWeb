@@ -226,6 +226,7 @@ $conn->close();
     <link rel="stylesheet" href="<?php echo asset_url('../css/modalSessao.css'); ?>">
     <link rel="stylesheet" href="<?php echo asset_url('../css/modalNotificacoes.css'); ?>">
     <link rel="stylesheet" href="<?php echo asset_url('../Entregas/detalhes.css') . '&t=' . filemtime(__DIR__ . '/../Entregas/detalhes.css'); ?>">
+    <link rel="stylesheet" href="<?php echo asset_url('../Entregas/card-ui.css') . '&t=' . filemtime(__DIR__ . '/../Entregas/card-ui.css'); ?>">
     <link rel="stylesheet" href="<?php echo asset_url('relatorio_producao.css'); ?>">
     <link rel="stylesheet" href="<?php echo asset_url('../css/briefing_arquivos.css'); ?>">
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
@@ -3108,6 +3109,8 @@ $conn->close();
     <script src="<?php echo asset_url('obraContacts.js') . '&t=' . filemtime(__DIR__ . '/obraContacts.js'); ?>"></script>
     <script src="<?php echo asset_url('almaObra.js') . '&t=' . filemtime(__DIR__ . '/almaObra.js'); ?>"></script>
     <script src="<?php echo asset_url('../assets/js/components/flow-task-overlay.js') . '&t=' . filemtime(__DIR__ . '/../assets/js/components/flow-task-overlay.js'); ?>"></script>
+    <script src="<?php echo asset_url('../Entregas/central-model.js') . '&t=' . filemtime(__DIR__ . '/../Entregas/central-model.js'); ?>"></script>
+    <script src="<?php echo asset_url('../Entregas/card-ui.js') . '&t=' . filemtime(__DIR__ . '/../Entregas/card-ui.js'); ?>"></script>
     <script src="<?php echo asset_url('../Entregas/script.js') . '&t=' . filemtime(__DIR__ . '/../Entregas/script.js'); ?>"></script>
     <script src="<?php echo asset_url('../script/sidebar.js'); ?>"></script>
     <script src="<?php echo asset_url('../script/notificacoes.js'); ?>"></script>

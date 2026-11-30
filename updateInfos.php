@@ -1,4 +1,5 @@
 <?php
+
 require_once __DIR__ . '/config/session_bootstrap.php';
 // session_start();
 include 'conexao.php';
@@ -30,27 +31,27 @@ function respond_and_exit($conn, &$response, $message, $sql_error = null)
     $response['success'] = false;
     $response['message'] = $message;
 
-        // Write to log file
-        $logDir = __DIR__ . '/logs';
-        $logFile = $logDir . '/updateInfos.log';
-        $userId = isset($_SESSION['idusuario']) ? $_SESSION['idusuario'] : 'n/a';
-        $colabId = isset($_SESSION['idcolaborador']) ? $_SESSION['idcolaborador'] : 'n/a';
+    // Write to log file
+    $logDir = __DIR__ . '/logs';
+    $logFile = $logDir . '/updateInfos.log';
+    $userId = isset($_SESSION['idusuario']) ? $_SESSION['idusuario'] : 'n/a';
+    $colabId = isset($_SESSION['idcolaborador']) ? $_SESSION['idcolaborador'] : 'n/a';
 
-        $logEntry = date('Y-m-d H:i:s') . ' | ' . $message;
-        if ($sql_error) {
-            $logEntry .= ' | SQL: ' . $sql_error;
-        }
-        $logEntry .= ' | user: ' . $userId . ' | colaborador: ' . $colabId . PHP_EOL;
-        // Attempt to write; suppress warnings but still proceed to return JSON
-        @file_put_contents($logFile, $logEntry, FILE_APPEND | LOCK_EX);
+    $logEntry = date('Y-m-d H:i:s') . ' | ' . $message;
+    if ($sql_error) {
+        $logEntry .= ' | SQL: ' . $sql_error;
+    }
+    $logEntry .= ' | user: ' . $userId . ' | colaborador: ' . $colabId . PHP_EOL;
+    // Attempt to write; suppress warnings but still proceed to return JSON
+    @file_put_contents($logFile, $logEntry, FILE_APPEND | LOCK_EX);
 
-        if ($conn) {
-            @$conn->rollback();
-            $conn->close();
-        }
-        header('Content-Type: application/json');
-        echo json_encode($response);
-        exit;
+    if ($conn) {
+        @$conn->rollback();
+        $conn->close();
+    }
+    header('Content-Type: application/json');
+    echo json_encode($response);
+    exit;
 }
 
 if (!isset($_SESSION['idcolaborador']) || !isset($_SESSION['idusuario'])) {
@@ -58,8 +59,18 @@ if (!isset($_SESSION['idcolaborador']) || !isset($_SESSION['idusuario'])) {
     respond_and_exit($conn, $response, 'Erro: usuário não autenticado.');
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($_SESSION['profile_csrf'] ?? '', $_POST['csrf_token'])) || empty($_SESSION['profile_csrf'])) { http_response_code(403); respond_and_exit($conn, $response, 'Solicitação inválida. Atualize a página e tente novamente.'); }
-if (!empty($_FILES['thumb']['name'])) { $f = $_FILES['thumb']; $allowed = ['image/jpeg','image/png','image/webp','image/gif']; if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > 5 * 1024 * 1024 || !in_array((new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']), $allowed, true)) { http_response_code(422); respond_and_exit($conn, $response, 'Escolha uma imagem JPG, PNG, WEBP ou GIF de até 5 MB.'); } }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || (!is_string($_POST['csrf_token'] ?? null) || !hash_equals($_SESSION['profile_csrf'] ?? '', $_POST['csrf_token'])) || empty($_SESSION['profile_csrf'])) {
+    http_response_code(403);
+    respond_and_exit($conn, $response, 'Solicitação inválida. Atualize a página e tente novamente.');
+}
+if (!empty($_FILES['thumb']['name'])) {
+    $f = $_FILES['thumb'];
+    $allowed = ['image/jpeg','image/png','image/webp','image/gif'];
+    if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > 5 * 1024 * 1024 || !in_array((new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']), $allowed, true)) {
+        http_response_code(422);
+        respond_and_exit($conn, $response, 'Escolha uma imagem JPG, PNG, WEBP ou GIF de até 5 MB.');
+    }
+}
 if (isset($_SESSION['idusuario'])) {
     $usuario_id = $_SESSION['idusuario'];
     $colaborador_id = $_SESSION['idcolaborador'];
@@ -96,7 +107,10 @@ if (isset($_SESSION['idusuario'])) {
     $tamanho_calcado    = $_POST['tamanho_calcado'] ?? '';
     $observacoes        = $_POST['observacoes'] ?? '';
 
-    if (trim($nome) === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || trim($telefone) === '' || trim($cpf) === '' || trim($cep) === '' || trim($bairro) === '' || trim($rua) === '' || trim((string)$numero) === '' || empty($data_nascimento)) { http_response_code(422); respond_and_exit($conn, $response, 'Verifique os campos obrigatórios e o e-mail informado.'); }
+    if (trim($nome) === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || trim($telefone) === '' || trim($cpf) === '' || trim($cep) === '' || trim($bairro) === '' || trim($rua) === '' || trim((string)$numero) === '' || empty($data_nascimento)) {
+        http_response_code(422);
+        respond_and_exit($conn, $response, 'Verifique os campos obrigatórios e o e-mail informado.');
+    }
 
     // Atualizando o usuário (tabela usuario) com UPDATE para evitar erros com colunas NOT NULL não fornecidas
     $queryUsuario = "UPDATE usuario SET nome_usuario = ?, email = ? WHERE idusuario = ?";
@@ -189,14 +203,18 @@ if (isset($_SESSION['idusuario'])) {
                     // attempt to update DB; if column missing, try to add it
                     $updateThumbSql = "UPDATE informacoes_usuario SET thumb = ? WHERE usuario_id = ?";
                     $stmtThumb = $conn->prepare($updateThumbSql);
-                    if ($stmtThumb === false) { respond_and_exit($conn, $response, 'Não foi possível salvar a foto.'); }
+                    if ($stmtThumb === false) {
+                        respond_and_exit($conn, $response, 'Não foi possível salvar a foto.');
+                    }
                     if ($stmtThumb !== false) {
                         if ($stmtThumb->bind_param('si', $thumbPath, $usuario_id) !== false) {
                             if ($stmtThumb->execute() === false) {
                                 respond_and_exit($conn, $response, 'Não foi possível salvar a foto.');
                             } else {
                                 // set session so header/avatar updates immediately
-                                if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+                                if (session_status() !== PHP_SESSION_ACTIVE) {
+                                    session_start();
+                                }
                                 $_SESSION['foto_colaborador'] = $thumbPath;
                                 $response['thumb'] = $thumbPath;
                                 @file_put_contents($logFile, date('Y-m-d H:i:s') . ' | Thumb updated OK | path: ' . $thumbPath . PHP_EOL, FILE_APPEND | LOCK_EX);

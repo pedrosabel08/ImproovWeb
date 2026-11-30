@@ -1,4 +1,5 @@
 <?php
+
 require_once __DIR__ . '/../helpers/pendencias_operacionais_helper.php';
 require_once __DIR__ . '/../helpers/pendencias_links_obra_helper.php';
 
@@ -76,7 +77,9 @@ function dashboard_financial_items_complete(mysqli $conn, int $obraId): bool
               AND oi.origem IN ('ONBOARDING','EXTRA')
               AND oi.receita IS NULL";
     $stmt = $conn->prepare($sql);
-    if (!$stmt) return false;
+    if (!$stmt) {
+        return false;
+    }
     $stmt->bind_param('i', $obraId);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
@@ -236,7 +239,7 @@ function dashboard_insert_onboarding_event(mysqli $conn, int $obraId, ?int $cola
     }
 
     $ordem = dashboard_next_acompanhamento_ordem($conn, $obraId);
-    $data = date('Y-m-d');
+    $data = date('Y-m-d H:i:s');
 
     if ($hasMetadataColumn) {
         $sql = 'INSERT INTO acompanhamento_email (obra_id, colaborador_id, assunto, data, ordem, tipo, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';

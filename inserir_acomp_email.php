@@ -16,6 +16,8 @@ if (!isset($data['obraAcomp']) || !isset($data['colab_id']) || !isset($data['ass
     exit();
 }
 
+require_once __DIR__ . '/helpers/acompanhamento_data.php';
+$data['date'] = acompanhamento_data_com_hora($data['date']);
 $stmt = $conn->prepare("INSERT INTO acompanhamento_email (obra_id, colaborador_id, assunto, data) VALUES (?, ?, ?, ?)");
 
 $stmt->bind_param('iiss', $data['obraAcomp'], $data['colab_id'], $data['assunto'], $data['date']);

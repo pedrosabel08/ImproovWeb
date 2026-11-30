@@ -1,4 +1,5 @@
 <?php
+
 header('Content-Type: application/json');
 
 use phpseclib3\Net\SFTP;
@@ -209,7 +210,9 @@ function getProcesso($nomeFuncao)
         'Pré-Finalização' => 'PRE',
         'Pós-Produção'    => 'POS',
     ];
-    if (isset($map[$nomeFuncao])) return $map[$nomeFuncao];
+    if (isset($map[$nomeFuncao])) {
+        return $map[$nomeFuncao];
+    }
     // Depois de remover acentos, o texto fica ASCII, então não depende de mbstring.
     $semAcento = strtoupper(removerTodosAcentos($nomeFuncao));
     return substr($semAcento, 0, 3);
@@ -473,7 +476,7 @@ $stmt2->bind_param("i", $idFuncaoImagem);
 $stmt2->execute();
 $result2 = $stmt2->get_result()->fetch_assoc();
 $funcao_status = $result2 ? $result2['funcao_status'] : null; // evita erro se não encontrar
-$funcao_prazo  = $result2 ? $result2['funcao_prazo']  : null; // prazo planejado no momento (SLA)
+$funcao_prazo  = $result2 ? $result2['funcao_prazo'] : null; // prazo planejado no momento (SLA)
 $funcao_status_sanitizado = sanitizeFilename((string)($funcao_status ?? ''));
 $stmt2->close();
 if (!$result2) {
@@ -589,6 +592,47 @@ $isNasDirectBypass = !$isAnimacaoUpload && (
     ($nomeFuncaoKeyGlobal === 'pos-producao' && $funcao_status_norm === 'aprovado com ajustes')
     || ($nomeFuncaoKeyGlobal === 'finalizacao' && $tipoImagemKeyGlobal === 'planta humanizada' && $funcao_status_norm === 'aprovado com ajustes')
 );
+$angleTransaction = false;
+if (!$isAnimacaoUpload && $status_nome === 'P00' && $nomeFuncaoKeyGlobal === 'finalizacao' && !$isNasDirectBypass) {
+    require_once __DIR__ . '/helpers/flow_angulo_contexto.php';
+    require_once __DIR__ . '/conexaoMain.php';
+    $conn->begin_transaction();
+    $angleTransaction = true;
+    try {
+        $angleContext = flow_angulo_contexto($conn, (int)$idimagem, true);
+        $angleActor = (int)($_SESSION['idcolaborador'] ?? 0);
+        if ((int)$angleContext['tarefa'] !== (int)$idFuncaoImagem || !$angleActor
+            || ((int)$angleContext['colaborador_id'] !== $angleActor
+                && !flow_angulo_pode_decidir($_SESSION, (int)$angleContext['colaborador_id'], false))
+            || !improov_usuario_pode_acessar_obra($conn, (int)$angleContext['obra_id'])) {
+            throw new RuntimeException('Sem acesso ao envio desta imagem.', 403);
+        }
+        if ($angleContext['etapa'] !== 'P00') {
+            throw new RuntimeException('A imagem mudou de etapa. Atualize a tarefa.', 409);
+        }
+        $angleLatest = flow_angulo_ultimo_envio($conn, (int)$idFuncaoImagem);
+        $angleActive = mp_row($conn, 'SELECT indice_envio,chave FROM flow_angulo_envio WHERE imagem_ativa=?', 'i', [(int)$idimagem]);
+        if ($indice_envio_forcado > 0) {
+            if ($indice_envio_forcado !== $angleLatest || !flow_angulo_em_revisao($conn, $angleContext)
+                || ($angleActive && $angleActive['chave'] !== null)) {
+                throw new RuntimeException('Este envio está preservado. Inclua as propostas no próximo ciclo.', 409);
+            }
+            $previaOffset = (int)mp_row($conn, 'SELECT COUNT(*) AS total FROM historico_aprovacoes_imagens
+                WHERE funcao_imagem_id=? AND indice_envio=?', 'ii', [(int)$idFuncaoImagem,$angleLatest])['total'];
+        } elseif ($angleActive || flow_angulo_em_revisao($conn, $angleContext)) {
+            throw new RuntimeException('Já existe um envio em revisão nesta imagem.', 409);
+        } else {
+            $indice_envio = $angleLatest + 1;
+        }
+    } catch (RuntimeException $error) {
+        $conn->rollback();
+        $code = (int)$error->getCode();
+        json_error(
+            in_array($code, [403,404,409], true) ? $error->getMessage() : 'Não foi possível validar o ciclo de ângulos.',
+            in_array($code, [403,404,409], true) ? $code : 500
+        );
+    }
+}
 $arquivosParaNAS = [];
 
 for ($i = 0; $i < $totalImagens; $i++) {
@@ -869,7 +913,7 @@ if ($isNasDirectBypass) {
                             @$conn->query("ALTER TABLE angulos_imagens ADD COLUMN entrega_item_id INT NULL AFTER historico_id");
                             @$conn->query("CREATE INDEX idx_angulos_entrega_item ON angulos_imagens(entrega_item_id)");
                         }
-                        if ($upAiBypass = $conn->prepare("UPDATE angulos_imagens ai JOIN historico_aprovacoes_imagens hi ON hi.id = ai.historico_id SET ai.entrega_item_id = ? WHERE ai.imagem_id = ? AND hi.funcao_imagem_id = ?")) {
+                        if ($upAiBypass = $conn->prepare("UPDATE angulos_imagens ai JOIN historico_aprovacoes_imagens hi ON hi.id = ai.historico_id SET ai.entrega_item_id = ? WHERE ai.imagem_id = ? AND hi.funcao_imagem_id = ? AND hi.imagem IS NOT NULL")) {
                             $upAiBypass->bind_param('iii', $bypass_entrega_item_id, $idimagem, $idFuncaoImagem);
                             $upAiBypass->execute();
                             $upAiBypass->close();
@@ -1006,7 +1050,9 @@ if (!$isAnimacaoUpload && $funcao_status_norm_pre === 'ajuste') {
 // ---------- Atualiza prazo operacional e status para Em aprovação ----------
 $prazoAuditTransactionOpen = false;
 if (!$isAnimacaoUpload) {
-    $conn->begin_transaction();
+    if (!$angleTransaction) {
+        $conn->begin_transaction();
+    }
     $prazoAuditTransactionOpen = true;
 }
 if ($isAnimacaoUpload) {
@@ -1082,6 +1128,14 @@ if (!$isAnimacaoUpload) {
         isset($_SESSION['idcolaborador']) ? (int) $_SESSION['idcolaborador'] : null,
         isset($_SESSION['idusuario']) ? (int) $_SESSION['idusuario'] : null
     );
+    if ($angleTransaction && !$angleActive) {
+        mp_query(
+            $conn,
+            'INSERT INTO flow_angulo_envio (imagem_id,indice_envio,autor_id) VALUES (?,?,?)',
+            'iii',
+            [(int)$idimagem,(int)$indice_envio,$angleActor]
+        )->close();
+    }
 }
 
 if ($isAnimacaoUpload) {

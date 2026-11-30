@@ -1,4 +1,5 @@
 <?php
+
 require __DIR__ . '/../conexao.php';
 
 if ($conn->connect_error) {

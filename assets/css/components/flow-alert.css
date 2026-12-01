@@ -486,8 +486,6 @@
   padding: 22px;
   color: var(--flow-alert-title);
   background: var(--flow-alert-bg);
-  border: 1px solid var(--flow-alert-border);
-  border-top: 1px solid var(--flow-alert-accent);
   border-radius: 15px;
   box-shadow: var(--flow-alert-shadow);
   opacity: 0;
@@ -503,7 +501,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.5px;
+  padding: 2px;
   pointer-events: none;
 
   background: conic-gradient(

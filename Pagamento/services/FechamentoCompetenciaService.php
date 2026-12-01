@@ -49,7 +49,7 @@ final class FechamentoCompetenciaService
         if ($reabertura && $this->db->sql('SELECT m.fechamento_id FROM pagamento_competencia_colaborador m JOIN pagamento_fechamento f ON f.id=m.fechamento_id WHERE m.competencia_id=? AND f.colaborador_id=? AND m.pago_em IS NOT NULL', [$c['id'], $b])) {
             throw new DomainException('O pagamento deste colaborador já foi confirmado.');
         }
-        if (!$this->db->sql('SELECT f.id FROM pagamento_competencia_colaborador m JOIN pagamento_fechamento f ON f.id=m.fechamento_id WHERE m.competencia_id=? AND f.colaborador_id=?', [$c['id'], $b])) {
+        if (!$this->db->sql("SELECT f.id FROM pagamento_competencia_colaborador m JOIN pagamento_fechamento f ON f.id=m.fechamento_id WHERE m.competencia_id=? AND f.colaborador_id=? AND NOT EXISTS (SELECT 1 FROM pagamento_competencia_evento e WHERE e.competencia_id=m.competencia_id AND e.fechamento_id=m.fechamento_id AND e.tipo='PARTICIPANTE_RETIRADO')", [$c['id'], $b])) {
             throw new DomainException('Colaborador fora do snapshot desta competência.');
         }
         return true;
@@ -220,7 +220,46 @@ final class FechamentoCompetenciaService
     private function membros(int $c, bool $lock = false, bool $porNome = false): array
     {
         $order = $porNome ? 'm.nome,f.colaborador_id,f.id' : 'f.id';
-        return $this->db->sql('SELECT m.*,f.colaborador_id,f.numero_revisao,f.competencia FROM pagamento_competencia_colaborador m JOIN pagamento_fechamento f ON f.id=m.fechamento_id WHERE m.competencia_id=? ORDER BY ' . $order . ($lock ? ' FOR UPDATE' : ''), [$c]);
+        return $this->db->sql("SELECT m.*,f.colaborador_id,f.numero_revisao,f.competencia FROM pagamento_competencia_colaborador m JOIN pagamento_fechamento f ON f.id=m.fechamento_id WHERE m.competencia_id=? AND NOT EXISTS (SELECT 1 FROM pagamento_competencia_evento e WHERE e.competencia_id=m.competencia_id AND e.fechamento_id=m.fechamento_id AND e.tipo='PARTICIPANTE_RETIRADO') ORDER BY " . $order . ($lock ? ' FOR UPDATE' : ''), [$c]);
+    }
+    /** Retira do roster ativo os cadastros que deixaram de participar, sem apagar o snapshot histórico. */
+    public function atualizarCadastros(string $ref, string $key): array
+    {
+        if (!preg_match('/^[A-Za-z0-9_.:-]{1,128}$/D', $key)) {
+            throw new InvalidArgumentException('Chave inválida.');
+        }
+        return $this->transacao(function () use ($ref, $key) {
+            $c = $this->cabecalho($ref, true);
+            if (!$c) {
+                return $this->resumo($ref);
+            }
+            if ($c['estado'] === 'CONCLUIDO') {
+                return $this->resumo($ref);
+            }
+            if ($this->reaberturaAtiva((int)$c['id'])) {
+                throw new DomainException('Atualização de cadastros indisponível durante ajuste individual.');
+            }
+            $guard = $this->db->sql("SELECT ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME='pc_snapshot'")[0] ?? null;
+            if (!$guard || stripos($guard['ACTION_STATEMENT'], 'PARTICIPANTE_RETIRADO') === false) {
+                throw new RuntimeException('Migration para retirada auditada de participante ausente.');
+            }
+            $request = ['acao' => 'atualizar_cadastros', 'competencia' => $ref];
+            $inelegiveis = $this->db->sql("SELECT m.*,f.colaborador_id,p.ativo,p.participa_fechamento_mensal FROM pagamento_competencia_colaborador m JOIN pagamento_fechamento f ON f.id=m.fechamento_id JOIN colaborador p ON p.idcolaborador=f.colaborador_id WHERE m.competencia_id=? AND (p.ativo<>1 OR p.participa_fechamento_mensal<>1 OR p.participa_fechamento_mensal IS NULL) AND NOT EXISTS (SELECT 1 FROM pagamento_competencia_evento e WHERE e.competencia_id=m.competencia_id AND e.fechamento_id=m.fechamento_id AND e.tipo='PARTICIPANTE_RETIRADO') ORDER BY f.colaborador_id FOR UPDATE", [$c['id']]);
+            foreach ($inelegiveis as $m) {
+                if ($m['pago_em'] !== null || $this->pago((int)$m['fechamento_id']) > 0) {
+                    throw new DomainException('Não é possível retirar ' . $m['nome'] . ' porque já há pagamento registrado nesta competência.');
+                }
+                $r = $this->revisao($m, false);
+                if ($r && $this->confirmado($r)) {
+                    throw new DomainException('Não é possível retirar ' . $m['nome'] . ' porque a revisão já foi confirmada. Reabra o fechamento para corrigir esse caso.');
+                }
+                $antes = ['colaborador_id' => (int)$m['colaborador_id'], 'nome' => $m['nome'], 'ativo' => (int)$m['ativo'], 'participa_fechamento_mensal' => $m['participa_fechamento_mensal'] === null ? null : (int)$m['participa_fechamento_mensal']];
+                $depois = $antes + ['retirado' => true];
+                $this->auditar((int)$c['id'], (int)$m['fechamento_id'], 'PARTICIPANTE_RETIRADO', 'retirada:' . $m['colaborador_id'], $antes, $depois, $request);
+            }
+            $this->pendencias($c);
+            return $this->resumo($ref);
+        });
     }
     private function revisao(array $m, bool $fechado): ?array
     {

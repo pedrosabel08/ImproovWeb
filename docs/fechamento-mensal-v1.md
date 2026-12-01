@@ -12,7 +12,7 @@
 
 - `participa_fechamento_mensal`: 1 = Sim, 0 = Não, NULL = ainda não revisado. Nenhum backfill, classificação por função/setor/fixo ou quantidade predeterminada de participantes.
 - Ativos com NULL aparecem na pendência compacta de configuração, com links para o CRUD, fora da fila e dos contadores financeiros. Ativos com Não e inativos ficam fora da fila. A pendência também aparece quando a fila está vazia.
-- “Atualizar cadastros” consulta a classificação atual. “Iniciar fechamento” prepara somente os participantes explícitos; preparar/decidir e geração/confirmação mensal também validam participação no servidor.
+- “Atualizar cadastros” retira do roster ativo quem ficou inativo ou deixou de participar, com evento auditado; o snapshot histórico não é apagado. Uma revisão já confirmada ou pagamento registrado bloqueia a retirada. “Iniciar fechamento” prepara somente os participantes explícitos; preparar/decidir e geração/confirmação mensal também validam participação no servidor.
 - Novo cadastro exige Sim/Não. Edição de cadastro existente pode preservar NULL até a revisão do responsável. Sim exige remuneração; FIXO/FIXO_VARIAVEL exigem fixo válido, inclusive zero. Não permite remuneração/fixo ausentes. Valores informados continuam sujeitos à validação monetária.
 
 ## Correções da revisão mensal

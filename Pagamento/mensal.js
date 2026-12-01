@@ -162,7 +162,7 @@ const apiRoot = document.querySelector('meta[name="mensal-test-api"]')?.content;
 const endpoint = (a) =>
   apiRoot
     ? apiRoot + encodeURIComponent(a)
-    : ["concluir", "quitar", "pagar", "reabrir"].includes(a)
+    : ["concluir", "quitar", "pagar", "reabrir", "sincronizar"].includes(a)
       ? "api/fechamento/competencia.php"
       : "api/" +
         ([
@@ -347,7 +347,9 @@ async function mutate(a, data, repeat = false) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
     body: JSON.stringify(
-      ["concluir", "quitar", "pagar", "reabrir"].includes(request.action)
+      ["concluir", "quitar", "pagar", "reabrir", "sincronizar"].includes(
+        request.action,
+      )
         ? { ...request.data, acao: request.action }
         : request.data,
     ),
@@ -1042,7 +1044,7 @@ $("fm-start").onclick = () =>
   });
 $("fm-refresh").onclick = () =>
   run("Atualizando cadastros", async () => {
-    monthly = await read("mensal", { competencia: ref() });
+    monthly = await mutate("sincronizar", { competencia: ref() });
     overview();
   });
 $("fm-include").onclick = () => {

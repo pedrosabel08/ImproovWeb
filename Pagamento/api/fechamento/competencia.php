@@ -18,7 +18,7 @@ try {
     $action = $post ? ($d['acao'] ?? '') : 'resumo';
     $allowed = match ($action) {
         'resumo' => ['competencia'],
-        'concluir', 'quitar' => ['acao', 'competencia', 'idempotency_key'],
+        'concluir', 'quitar', 'sincronizar' => ['acao', 'competencia', 'idempotency_key'],
         'pagar' => ['acao', 'competencia', 'idempotency_key', 'colaborador_id', 'data_pagamento', 'observacao'],
         'reabrir' => ['acao', 'competencia', 'idempotency_key', 'colaborador_id'],
         default => throw new InvalidArgumentException('Ação inválida.')
@@ -46,6 +46,7 @@ try {
     $data = match ($action) {
         'resumo' => $s->resumo($ref),
         'concluir' => $s->concluir($ref, $key),
+        'sincronizar' => $s->atualizarCadastros($ref, $key),
         'quitar' => $s->concluirPagamento($ref, $key),
         'reabrir' => $s->reabrir($ref, filter_var($d['colaborador_id'] ?? 0, FILTER_VALIDATE_INT) ?: 0, $key),
         'pagar' => $s->pagar($ref, filter_var($d['colaborador_id'] ?? 0, FILTER_VALIDATE_INT) ?: 0, $key, (string)($d['data_pagamento'] ?? ''), (string)($d['observacao'] ?? ''))

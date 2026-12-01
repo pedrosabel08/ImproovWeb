@@ -247,7 +247,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return state.items.find((item) => item.colaborador_id === Number(id));
   }
 
-  async function generateContract(item) {
+  async function generateContract(item, dataFim = null, refresh = true) {
     if (!item || (!item.can_generate && !item.can_regenerate)) return;
     const isRegeneration = Boolean(item.contrato_id);
     if (
@@ -269,6 +269,7 @@ document.addEventListener("DOMContentLoaded", () => {
         body: JSON.stringify({
           colaborador_id: item.colaborador_id,
           competencia: state.competencia,
+          data_fim: dataFim,
         }),
       });
       const data = await response.json();
@@ -280,7 +281,7 @@ document.addEventListener("DOMContentLoaded", () => {
           : "Contrato gerado com sucesso.",
         "success",
       );
-      await loadDashboard(state.competencia);
+      if (refresh) await loadDashboard(state.competencia);
     } catch (error) {
       toast(error.message || "Erro de rede ao gerar contrato.", "error");
     }
@@ -397,17 +398,50 @@ document.addEventListener("DOMContentLoaded", () => {
       (item) => state.selected.has(item.colaborador_id) && item.can_generate,
     );
     if (!items.length) return;
-    if (
-      !(
-        await window.FlowAlert.confirm({
-          title: "Gerar contratos?",
-          message: `Gerar ${items.length} contrato${items.length === 1 ? "" : "s"} da competência atual?`,
-          confirmText: "Gerar",
-        })
-      ).isConfirmed
-    )
-      return;
-    for (const item of items) await generateContract(item);
+    const escolha = await escolherValidade();
+    if (!escolha) return;
+    const button = document.getElementById("bulk-gerar");
+    button.disabled = true;
+    for (const item of items) await generateContract(item, escolha.dataFim, false);
+    await loadDashboard(state.competencia);
+  }
+
+  function escolherValidade() {
+    const dialog = document.getElementById("validade-dialog");
+    const form = document.getElementById("validade-form");
+    const date = document.getElementById("validade-data");
+    const cancel = document.getElementById("validade-cancelar");
+    form.reset();
+    date.disabled = true;
+    date.required = false;
+    date.min = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const [year, month] = state.competencia.split("-").map(Number);
+    date.max = `${state.competencia}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
+    return new Promise((resolve) => {
+      const change = () => {
+        const custom = form.elements.validade.value === "data";
+        date.disabled = !custom;
+        date.required = custom;
+      };
+      const submit = (event) => {
+        event.preventDefault();
+        dialog.returnValue = "confirmar";
+        dialog.close();
+      };
+      const close = () => {
+        form.removeEventListener("change", change);
+        form.removeEventListener("submit", submit);
+        cancel.removeEventListener("click", cancelClick);
+        resolve(dialog.returnValue === "confirmar" ? { dataFim: date.disabled ? null : date.value } : null);
+      };
+      const cancelClick = () => dialog.close();
+      dialog.returnValue = "";
+      form.addEventListener("change", change);
+      form.addEventListener("submit", submit);
+      cancel.addEventListener("click", cancelClick);
+      dialog.addEventListener("close", close, { once: true });
+      dialog.showModal();
+    });
   }
 
   function bulkZip() {

@@ -29,6 +29,7 @@ if (!is_array($data)) {
 
 $colaboradorId = isset($data['colaborador_id']) ? (int)$data['colaborador_id'] : 0;
 $competencia = isset($data['competencia']) ? trim((string)$data['competencia']) : null;
+$dataFim = isset($data['data_fim']) && $data['data_fim'] !== '' ? trim((string)$data['data_fim']) : null;
 
 if (!$colaboradorId) {
     http_response_code(422);
@@ -122,7 +123,7 @@ try {
         new ContratoPdfService($pdfDir)
     );
 
-    $resp = $service->gerarContrato($colaboradorId, $competencia);
+    $resp = $service->gerarContrato($colaboradorId, $competencia, $dataFim);
     $competenciaEfetiva = $resp['competencia'] ?? $competencia;
     if ($competenciaEfetiva) {
         $contratoId = buscarContratoId($conn, $colaboradorId, $competenciaEfetiva);
@@ -150,6 +151,9 @@ try {
         $resp['download_url'] = './download.php?arquivo=' . rawurlencode(basename($resp['arquivo_nome'] ?? ''));
     }
     echo json_encode($resp);
+} catch (InvalidArgumentException $e) {
+    http_response_code(422);
+    echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {
     http_response_code(500);
     $resp = [

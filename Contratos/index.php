@@ -140,6 +140,19 @@ $conn->close();
     </main>
 
     <div id="menu-acoes" class="actions-menu" hidden></div>
+    <dialog id="validade-dialog" class="validade-dialog" aria-labelledby="validade-title">
+        <form id="validade-form">
+            <h2 id="validade-title">Até quando os contratos serão válidos?</h2>
+            <p>A escolha será aplicada a todos os contratos deste lote.</p>
+            <label><input type="radio" name="validade" value="mes" checked> Até o último dia do mês</label>
+            <label><input type="radio" name="validade" value="data"> Até uma data limite</label>
+            <input id="validade-data" type="date" aria-label="Data limite" disabled>
+            <div class="validade-actions">
+                <button type="button" id="validade-cancelar" class="row-action">Cancelar</button>
+                <button type="submit" class="row-action primary">Gerar contratos</button>
+            </div>
+        </form>
+    </dialog>
     <div id="history-modal" class="history-modal" hidden role="dialog" aria-modal="true" aria-labelledby="history-title">
         <div class="history-dialog">
             <header>

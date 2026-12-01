@@ -28,7 +28,7 @@ class ContratoLocalService
         $this->pdfService = $pdfService;
     }
 
-    public function gerarContrato(int $colaboradorId, ?string $competencia = null): array
+    public function gerarContrato(int $colaboradorId, ?string $competencia = null, ?string $dataFim = null): array
     {
         $competencia = $competencia ?: $this->dateService->buildCompetencia();
 
@@ -39,7 +39,7 @@ class ContratoLocalService
         $qualificacao = $this->qualificacaoService->buildQualificacaoCompleta($colab);
         $clausula1 = $this->clausula1Service->buildClausula1($colaboradorId, $funcoes);
         $clausula = $this->clausula17Service->buildClausula17($funcoes, $colaboradorId);
-        $datas = $this->dateService->getInicioFimPrazoPorCompetencia($competencia);
+        $datas = $this->dateService->getInicioFimPrazoPorCompetencia($competencia, $dataFim);
         $competenciaInfo = $this->dateService->getCompetenciaInfo($competencia);
 
         $nomeArquivoBase = 'CONTRATO_' . ($colab['nome_colaborador'] ?? 'COLABORADOR') . '_' . $competenciaInfo['mes_nome'] . '_' . $competenciaInfo['ano'];

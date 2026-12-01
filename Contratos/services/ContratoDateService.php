@@ -23,7 +23,7 @@ class ContratoDateService
         ];
     }
 
-    public function getInicioFimPrazoPorCompetencia(string $competencia): array
+    public function getInicioFimPrazoPorCompetencia(string $competencia, ?string $dataFim = null): array
     {
         if (!preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $competencia)) {
             throw new InvalidArgumentException('Competência inválida.');
@@ -33,7 +33,17 @@ class ContratoDateService
         if (!$inicio) {
             throw new InvalidArgumentException('Competência inválida.');
         }
-        return $this->getInicioFimPrazo($inicio);
+        $datas = $this->getInicioFimPrazo($inicio);
+        if ($dataFim !== null) {
+            $fim = DateTimeImmutable::createFromFormat('!Y-m-d', $dataFim, $tz);
+            $hoje = new DateTimeImmutable('today', $tz);
+            if (!$fim || $fim->format('Y-m-d') !== $dataFim || $fim < $hoje || $fim->format('Y-m') !== $competencia) {
+                throw new InvalidArgumentException('Informe uma data limite válida, a partir de hoje e dentro da competência.');
+            }
+            $datas['fim'] = $fim;
+            $datas['prazo_dias'] = (int)$fim->diff($inicio)->format('%a') + 1;
+        }
+        return $datas;
     }
 
     public function formatDataPtBr(DateTimeInterface $dt): string

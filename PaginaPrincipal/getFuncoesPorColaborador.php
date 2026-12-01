@@ -46,11 +46,13 @@ $kanbanBusca = $kanbanMode && isset($_GET['busca'])
     ? trim(mb_substr((string) $_GET['busca'], 0, 100, 'UTF-8'))
     : '';
 $kanbanFiltros = ['obras' => [], 'funcoes' => [], 'status' => []];
-foreach ([
-    'obras' => 'filtro_obra',
-    'funcoes' => 'filtro_funcao',
-    'status' => 'filtro_status',
-] as $chaveFiltro => $parametroFiltro) {
+foreach (
+    [
+        'obras' => 'filtro_obra',
+        'funcoes' => 'filtro_funcao',
+        'status' => 'filtro_status',
+    ] as $chaveFiltro => $parametroFiltro
+) {
     $valoresFiltro = $_GET[$parametroFiltro] ?? [];
     if (!is_array($valoresFiltro)) {
         continue;
@@ -180,7 +182,7 @@ if ($kanbanMode) {
                 continue;
             }
             $valoresSql = array_map(
-                static fn (string $valor): string => "'" . $conn->real_escape_string($valor) . "'",
+                static fn(string $valor): string => "'" . $conn->real_escape_string($valor) . "'",
                 $valores
             );
             $condicoesFiltros[] = $campoFiltro . ' IN (' . implode(',', $valoresSql) . ')';
@@ -1314,8 +1316,8 @@ $ordemIds = array_keys($ordemFuncoes);
 // A decisão continua no Motor de Requisitos. Apenas as evidências que ele
 // consulta repetidamente são carregadas uma vez para a fila atual.
 $tarefasParaAvaliarRequisitos = array_map(
-    static fn (array $funcao): int => (int) ($funcao['idfuncao_imagem'] ?? 0),
-    array_filter($funcoes, static fn (array $funcao): bool => (string) ($funcao['status'] ?? '') === 'Não iniciado')
+    static fn(array $funcao): int => (int) ($funcao['idfuncao_imagem'] ?? 0),
+    array_filter($funcoes, static fn(array $funcao): bool => (string) ($funcao['status'] ?? '') === 'Não iniciado')
 );
 motor_requisitos_preparar_lote($conn, $tarefasParaAvaliarRequisitos);
 
@@ -1463,8 +1465,8 @@ foreach ($funcoes as $funcao) {
         ? (bool) $tempoDoCiclo['ao_vivo']
         : (
             (string) ($funcao['status'] ?? '') === 'Não iniciado'
-                ? $liberada
-                : !in_array((string) ($funcao['status'] ?? ''), ['Finalizado', 'Aprovado'], true)
+            ? $liberada
+            : !in_array((string) ($funcao['status'] ?? ''), ['Finalizado', 'Aprovado'], true)
         );
 
     $contextoPlanejamento = $contextosPlanejamento[(int) $funcao['idfuncao_imagem']] ?? flow_tarefa_planejamento_contexto_vazio($funcao);

@@ -167,7 +167,9 @@ function pendencias_links_obra_abrir(
         require_once dirname(__DIR__) . '/FlowConnect/bootstrap.php';
         $logs = [];
         flow_connect_publish_operational_pending($conn, 'links', 'links.pendencia.v1', 'criada', 'pendencias_links_obra', $id, [
-            'cycle_id' => (string) $id, 'titulo' => 'Link ' . $tipoLink . ' pendente', 'responsavel_id' => $responsavelId,
+            'cycle_id' => (string) $id,
+            'titulo' => 'Link ' . $tipoLink . ' pendente',
+            'responsavel_id' => $responsavelId,
             'descricao' => 'Link pendente da obra #' . $obraId,
         ], null, $logs);
     }
@@ -239,11 +241,17 @@ function pendencias_links_obra_concluir_por_campo(
     if ($affected > 0) {
         $lookup = $conn->prepare('SELECT id, responsavel_id FROM pendencias_links_obra WHERE obra_id=? AND tipo_link=? LIMIT 1');
         if ($lookup) {
-            $lookup->bind_param('is', $obraId, $tipoLink); $lookup->execute(); $pending = $lookup->get_result()->fetch_assoc(); $lookup->close();
+            $lookup->bind_param('is', $obraId, $tipoLink);
+            $lookup->execute();
+            $pending = $lookup->get_result()->fetch_assoc();
+            $lookup->close();
             if ($pending) {
-                require_once dirname(__DIR__) . '/FlowConnect/bootstrap.php'; $logs = [];
+                require_once dirname(__DIR__) . '/FlowConnect/bootstrap.php';
+                $logs = [];
                 flow_connect_publish_operational_pending($conn, 'links', 'links.pendencia.v1', 'resolvida', 'pendencias_links_obra', (int) $pending['id'], [
-                    'cycle_id' => (string) $pending['id'], 'titulo' => 'Link ' . $tipoLink . ' pendente', 'responsavel_id' => (int) $pending['responsavel_id'],
+                    'cycle_id' => (string) $pending['id'],
+                    'titulo' => 'Link ' . $tipoLink . ' pendente',
+                    'responsavel_id' => (int) $pending['responsavel_id'],
                 ], $colaboradorId, $logs);
             }
         }

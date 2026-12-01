@@ -39,7 +39,7 @@ final class EventPlanner
         $this->templates = new TemplateRenderer();
     }
 
-    public function plan(array $event,bool $manageTransaction=true): array
+    public function plan(array $event, bool $manageTransaction = true): array
     {
         $definition = $this->definitions[$event['event_type']] ?? null;
         if ($definition === null) throw new RuntimeException('flow_connect_event_definition_missing');
@@ -73,9 +73,13 @@ final class EventPlanner
     {
         $rendered = $this->templates->render($template, $event);
         $notificationId = $this->notifications->create([
-            'event_id' => (int) $event['id'], 'notification_key' => $event['event_uuid'] . ':' . $template . ':v1' . $suffix,
-            'severity' => $definition['severity'], 'category' => $definition['category'], 'delivery_mode' => $deliveryMode,
-            'template_code' => $template, 'recipient_strategy' => $strategy,
+            'event_id' => (int) $event['id'],
+            'notification_key' => $event['event_uuid'] . ':' . $template . ':v1' . $suffix,
+            'severity' => $definition['severity'],
+            'category' => $definition['category'],
+            'delivery_mode' => $deliveryMode,
+            'template_code' => $template,
+            'recipient_strategy' => $strategy,
             'payload' => ['event_type' => $event['event_type'], 'entity_type' => $event['entity_type'], 'entity_id' => $event['entity_id']],
         ]);
         $deliveryIds = [];
@@ -91,14 +95,23 @@ final class EventPlanner
             $destinationKey = $collaboratorId ? 'slack:collaborator:' . (int) $collaboratorId : ($kind === 'WEBHOOK' ? (string) $externalId : 'slack:channel:' . (string) $slackUserId);
             $resolved = $kind === 'WEBHOOK' ? trim((string) getenv((string) $externalId)) !== '' : (bool) $slackUserId;
             $deliveryId = $this->deliveries->create([
-                'notification_id' => $notificationId, 'destination_kind' => $kind, 'destination_key' => $destinationKey,
-                'collaborator_id' => $collaboratorId, 'slack_user_id' => $kind === 'WEBHOOK' ? null : $slackUserId,
-                'rendered_text' => $rendered['text'], 'rendered_blocks' => $rendered['blocks'], 'status' => $resolved ? 'PENDING' : 'UNRESOLVED',
+                'notification_id' => $notificationId,
+                'destination_kind' => $kind,
+                'destination_key' => $destinationKey,
+                'collaborator_id' => $collaboratorId,
+                'slack_user_id' => $kind === 'WEBHOOK' ? null : $slackUserId,
+                'rendered_text' => $rendered['text'],
+                'rendered_blocks' => $rendered['blocks'],
+                'status' => $resolved ? 'PENDING' : 'UNRESOLVED',
             ]);
             $deliveryIds[] = $deliveryId;
-            if (!$resolved) $this->deadLetters->record((int) $event['id'], $notificationId, $deliveryId,
+            if (!$resolved) $this->deadLetters->record(
+                (int) $event['id'],
+                $notificationId,
+                $deliveryId,
                 $kind === 'WEBHOOK' ? 'webhook_destination_unresolved' : 'slack_identity_unresolved',
-                $kind === 'WEBHOOK' ? ['destination' => 'sla_overdue_webhook'] : ['collaborator_id' => $collaboratorId]);
+                $kind === 'WEBHOOK' ? ['destination' => 'sla_overdue_webhook'] : ['collaborator_id' => $collaboratorId]
+            );
         }
         return ['notification_id' => $notificationId, 'delivery_ids' => $deliveryIds];
     }

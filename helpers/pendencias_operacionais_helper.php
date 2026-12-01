@@ -1190,8 +1190,8 @@ function pendencias_operacionais_fetch(
         'fotografico'      => pendencias_operacionais_empty_module('fotografico', 'Fotográfico', 'Planejamento, execução e conferência fotográfica', 'ri-camera-line', '#2563eb'),
     ];
 
-    require_once __DIR__.'/pagamento_pendencias_helper.php';
-    pagamento_pendencias_append($conn,$modules,$colaboradorId,$obraScopeId);
+    require_once __DIR__ . '/pagamento_pendencias_helper.php';
+    pagamento_pendencias_append($conn, $modules, $colaboradorId, $obraScopeId);
 
     pendencias_operacionais_append_fotografico(
         $conn,
@@ -1758,7 +1758,7 @@ function pendencias_operacionais_image_checklists_for_cards(mysqli $conn, array 
         return [];
     }
 
-    $ids = array_values(array_unique(array_filter(array_map('intval', $imagemIds), static fn (int $id): bool => $id > 0)));
+    $ids = array_values(array_unique(array_filter(array_map('intval', $imagemIds), static fn(int $id): bool => $id > 0)));
     $idsList = pendencias_operacionais_int_list_sql($ids);
     if ($idsList === '') {
         return [];

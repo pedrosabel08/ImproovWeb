@@ -6,7 +6,10 @@ function mp3d_ini_bytes(string $value): int
     $value = trim($value);
     $bytes = (float)$value;
     return (int)($bytes * match (strtolower(substr($value, -1))) {
-        'g' => 1073741824, 'm' => 1048576, 'k' => 1024, default => 1
+        'g' => 1073741824,
+        'm' => 1048576,
+        'k' => 1024,
+        default => 1
     });
 }
 
@@ -22,7 +25,7 @@ function mp3d_upload_limit(): int
     return min($limits);
 }
 
-function mp3d_validate_upload(string $path, string $original): array
+function mp3d_validate_upload(string $path, string $original, bool $allowNoFloors = false): array
 {
     if (strtolower(pathinfo($original, PATHINFO_EXTENSION)) !== 'glb') {
         throw new InvalidArgumentException('Selecione um arquivo .glb.');
@@ -98,7 +101,7 @@ function mp3d_validate_upload(string $path, string $original): array
             }
         }
         $floors = mp3d_floor_names_from_data($data);
-        if (!$floors) {
+        if (!$floors && !$allowNoFloors) {
             throw new InvalidArgumentException('Nenhum pavimento identificado. Nomeie os grupos como PAVTO_LAZER1_001, PAVTO_TIPO1_003 ou PAV_TERREO_001. O formato PAVTO_LAZER_01 também é aceito.');
         }
         foreach ($floors as $floor) {
@@ -138,7 +141,8 @@ function mp3d_upload(mysqli $conn, int $obra, int $author, array $input, ?array 
         throw new InvalidArgumentException('O envio do GLB não foi concluído. Tente novamente.');
     }
     $original = mb_substr(basename(str_replace('\\', '/', (string)$file['name'])), 0, 255);
-    $meta = mp3d_validate_upload($file['tmp_name'], $original);
+    $allowNoFloors = filter_var($input['aceitar_sem_pavimentos'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    $meta = mp3d_validate_upload($file['tmp_name'], $original, $allowNoFloors);
     $name = trim((string)($input['nome'] ?? ''));
     $modelId = (int)($input['modelo_id'] ?? 0);
     if (!$modelId && ($name === '' || mb_strlen($name) > 150)) {
@@ -156,7 +160,11 @@ function mp3d_upload(mysqli $conn, int $obra, int $author, array $input, ?array 
             if (($input['arquivo_atual'] ?? '') !== $model['arquivo']) {
                 throw new RuntimeException('O modelo foi atualizado por outra pessoa. Reabra o envio antes de tentar novamente.', 409);
             }
-            mp3d_check_linked_floors($conn, $modelId, $meta['pavimentos']);
+            if ($meta['pavimentos'] || !$allowNoFloors) {
+                mp3d_check_linked_floors($conn, $modelId, $meta['pavimentos']);
+            } elseif (mp_row($conn, 'SELECT 1 FROM mapa_modelo_pavimentos WHERE modelo_id=? LIMIT 1', 'i', [$modelId])) {
+                throw new InvalidArgumentException('Esta versão não contém os pavimentos vinculados. Remova os vínculos antes de enviar um modelo sem pavimentos.');
+            }
             // O modelo legado entra no histórico na primeira atualização.
             if (!mp_row($conn, 'SELECT id FROM mapa_modelo_3d_versoes WHERE modelo_id=? LIMIT 1', 'i', [$modelId])) {
                 $path = mp3d_file($model['arquivo']);

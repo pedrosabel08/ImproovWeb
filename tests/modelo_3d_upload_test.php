@@ -37,6 +37,9 @@ try {
     file_put_contents($file, $valid);
     $meta = mp3d_validate_upload($file, 'prédio.GLB');
     upload_check($meta['pavimentos'] === ['PAVTO_LAZER_01'] && $meta['sha256'] === hash('sha256',$valid), 'GLB válido não identificado.');
+    file_put_contents($file, upload_fixture('Edificio_Completo'));
+    upload_reject(fn()=>mp3d_validate_upload($file,'modelo.glb'), 'GLB sem pavimentos aceito sem opção.');
+    upload_check(mp3d_validate_upload($file,'modelo.glb',true)['pavimentos'] === [], 'Opção não permitiu GLB sem pavimentos.');
     upload_reject(fn()=>mp3d_validate_upload($file,'modelo.php'), 'Extensão inválida aceita.');
     $floorNames = ['PAVTO_LAZER1_001', 'PAVTO_TIPO1_003', 'PAV_TERREO_001', 'PAVTO_LAZER2_001'];
     foreach ($floorNames as $floor) {

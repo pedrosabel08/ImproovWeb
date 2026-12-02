@@ -43,6 +43,7 @@ export class ModelUpload {
       <label>Destino<select name="modelo_id" aria-label="Destino do modelo"></select></label>
       <label class="model-name-label">Nome do modelo<input name="nome" maxlength="150" required autocomplete="off" placeholder="Ex.: Modelo completo"></label>
       <label>Arquivo GLB<input name="glb" type="file" accept=".glb,model/gltf-binary" required aria-describedby="modelUploadHelp modelFileInfo"></label>
+      <label class="model-no-floors-option"><input name="aceitar_sem_pavimentos" type="checkbox" value="1"> Aceitar modelo sem pavimentos padrão</label>
       <p id="modelUploadHelp" class="spatial-help"></p>
       <p id="modelFileInfo" class="spatial-help" aria-live="polite"></p>
       <p class="model-version-help spatial-help" hidden>A nova versão será ativada após a validação. Os vínculos dos pavimentos serão preservados e a versão anterior continuará no histórico.</p>
@@ -56,6 +57,7 @@ export class ModelUpload {
     this.target = this.form.elements.modelo_id;
     this.name = this.form.elements.nome;
     this.file = this.form.elements.glb;
+    this.allowNoFloors = this.form.elements.aceitar_sem_pavimentos;
     this.error = this.dialog.querySelector(".bridge-error");
     this.progress = this.dialog.querySelector(".model-upload-progress");
     this.target.addEventListener("change", () => this.syncTarget());
@@ -122,6 +124,7 @@ export class ModelUpload {
     if (!this.bridge.canEdit || this.uploadButton.disabled) return;
     this.form.reset();
     this.file.setCustomValidity("");
+    this.allowNoFloors.checked = false;
     this.error.hidden = true;
     this.notice.hidden = true;
     this.dialog.querySelector(".spatial-work").textContent =
@@ -147,6 +150,7 @@ export class ModelUpload {
     this.name.disabled = update;
     this.dialog.querySelector(".model-name-label").hidden = update;
     this.dialog.querySelector(".model-version-help").hidden = !update;
+    this.dialog.querySelector(".model-no-floors-option").hidden = update;
     this.dialog.querySelector("[type=submit]").textContent = update
       ? "Enviar nova versão"
       : "Enviar modelo";
@@ -230,7 +234,9 @@ export class ModelUpload {
       await this.bridge.start();
       this.notice.textContent = result.duplicado
         ? `Este arquivo já está na versão ${result.numero}. Consulte “Versões” para ativá-la.`
-        : `Modelo enviado · versão ${result.numero} · ${result.pavimentos.length} pavimentos identificados.`;
+        : result.pavimentos.length
+          ? `Modelo enviado · versão ${result.numero} · ${result.pavimentos.length} pavimentos identificados.`
+          : `Modelo enviado · versão ${result.numero} · sem pavimentos padrão.`;
       this.notice.hidden = false;
     } catch (error) {
       this.showError(this.error, error.message);

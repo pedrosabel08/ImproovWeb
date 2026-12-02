@@ -7,7 +7,7 @@ require_once __DIR__.'/AdendoDocumentalApresentacao.php';
 /** Projeção apenas de apresentação; nenhum SELECT/cálculo de elegibilidade, saldo ou total. */
 final class FechamentoDocumentoProjection
 {
-    public const VERSION = 'adendo_revisao_documental_v4';
+    public const VERSION = 'adendo_revisao_documental_v5';
 
     public static function validar(array $r, int $fechamento): void
     {
@@ -84,6 +84,10 @@ final class FechamentoDocumentoProjection
                     || ($i['situacao'] === 'QUITADO' && self::pagoNaCompetencia($i, $r['competencia'])))
             ));
         }
+        $servicos = array_values(array_filter(
+            $servicos,
+            static fn ($i) => (int)($i['descricao']['obra_id'] ?? 0) !== 74
+        ));
         usort($servicos, static function (array $a, array $b): int {
             $compare = static fn ($x, $y) => strnatcasecmp((string)($x ?? ''), (string)($y ?? ''));
             return $compare($a['descricao']['obra_nome'] ?? $a['descricao']['obra_id'] ?? null, $b['descricao']['obra_nome'] ?? $b['descricao']['obra_id'] ?? null)

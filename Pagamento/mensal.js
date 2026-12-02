@@ -669,6 +669,12 @@ function updateServiceSelection() {
 }
 function renderServices(r = financial?.revisao) {
   if (!r) return;
+  const fixed = r.tipo_remuneracao === "FIXO";
+  $("fm-service-details").hidden = fixed;
+  if (fixed) {
+    $("fm-services").innerHTML = "";
+    return;
+  }
   $("fm-service-draft").hidden = !serviceDraft.length;
   $("fm-service-draft-list").innerHTML = serviceDraft
     .map(
@@ -705,7 +711,6 @@ function renderServices(r = financial?.revisao) {
     );
   $("fm-services-scope").textContent =
     `${monthly.colaboradores[index].nome} · ${monthly.competencia}`;
-  const fixed = r.tipo_remuneracao === "FIXO";
   $("fm-services-summary").textContent =
     serviceTab === "paid"
       ? "Pagamentos registrados para este colaborador. Tarefas com pagamento parcial também aparecem em Pendentes, com o saldo restante."

@@ -955,6 +955,14 @@ ORDER BY obra_id, imagem_id, funcao_id DESC";
     ORDER BY ico.obra_id, ico.idimagens_cliente_obra, fi.funcao_id";
         }
 
+        // A obra 74 não deve expor funções em nenhum adendo, independente da competência.
+        // O anti-join também cobre acompanhamento e todos os UNIONs de colaboradores especiais.
+        $sql = "SELECT itens_adendo.* FROM ($sql) AS itens_adendo
+            WHERE NOT EXISTS (
+                SELECT 1 FROM imagens_cliente_obra imagem_bloqueada
+                WHERE imagem_bloqueada.idimagens_cliente_obra = itens_adendo.imagem_id
+                  AND imagem_bloqueada.obra_id = 74
+            )";
         $stmt = $this->conn->prepare($sql);
         if (!$stmt) {
             throw new RuntimeException('Erro ao preparar consulta de adendo: ' . $this->conn->error);

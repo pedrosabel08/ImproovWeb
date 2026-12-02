@@ -2204,3 +2204,185 @@ body:has(.render-center) {
     padding-inline: 4px;
   }
 }
+/* EF preparation reuses the render center's typography, controls and theme. */
+.ef-preparation-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 20px 0;
+}
+.ef-preparation-filters .filter-search {
+  flex: 2 1 240px;
+}
+.render-center .ef-preparation-filters .filter-item {
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+.ef-preparation-filters input {
+  box-sizing: border-box;
+}
+#renderPreparation {
+  color: var(--text-primary);
+}
+#renderPreparation .overview-metrics {
+  margin-top: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ef-preparation-delivery {
+  background: var(--bg-surface);
+}
+:root[data-theme="light"] #renderPreparation {
+  --bg-surface: #fff;
+  --bg-card: #f6f8fc;
+  --bg-input: #fff;
+  --border-card: #d4dce8;
+  --border-input: #c5cfdf;
+  --text-primary: #182337;
+  --text-secondary: #4f5f77;
+  --text-tertiary: #4f5f77;
+  --text-muted: #4f5f77;
+  background: #eef2f8;
+  padding: 0 16px 16px;
+  border-radius: 12px;
+  color-scheme: light;
+}
+#renderPreparation .btn-action {
+  color: var(--text-primary);
+}
+#renderPreparation input[type="text"],
+#renderPreparation select {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border-color: var(--border-input);
+}
+.ef-preparation-delivery {
+  border: 1px solid var(--border-color, #7774);
+  border-radius: 12px;
+  margin: 16px 0;
+  padding: 16px;
+}
+.ef-preparation-delivery summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0 14px;
+}
+.ef-preparation-delivery summary span,
+.ef-preparation-row small {
+  font-size: 12px;
+  opacity: 0.75;
+}
+.ef-preparation-row {
+  display: grid;
+  grid-template-columns:
+    20px minmax(120px, 2fr) minmax(85px, 0.7fr) minmax(160px, 2fr)
+    auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-color, #7773);
+}
+.ef-preparation-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ef-preparation-row small {
+  display: block;
+  margin-top: 5px;
+}
+.ef-preparation-row .btn-action {
+  white-space: normal;
+}
+.ef-preparation-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 16px;
+}
+.ef-preparation-empty {
+  text-align: center;
+  padding: 48px 16px;
+  opacity: 0.7;
+}
+#efPreparationFeedback {
+  overflow-wrap: anywhere;
+}
+.ef-candidate {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  text-align: left;
+  gap: 5px 8px;
+  padding: 12px;
+  border: 1px solid #7775;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.ef-candidate small {
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+.swal2-html-container .ef-evidence-label {
+  display: block;
+  margin: 18px 0 6px;
+  text-align: left;
+  font-weight: 600;
+}
+.swal2-html-container #efApprovalEvidence {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 90px;
+  padding: 10px;
+  border: 1px solid #aeb8c8;
+  border-radius: 6px;
+  background: #fff;
+  color: #182337;
+  font: inherit;
+  resize: vertical;
+}
+.swal2-html-container .ef-evidence-hint {
+  display: block;
+  margin-top: 5px;
+  text-align: left;
+  color: #59677a;
+}
+@media (max-width: 1050px) {
+  .ef-preparation-row {
+    grid-template-columns: 20px minmax(130px, 2fr) minmax(85px, 1fr);
+  }
+  .ef-preparation-row > div {
+    grid-column: 2 / -1;
+  }
+  .ef-preparation-row > button {
+    grid-column: 2;
+  }
+  .ef-preparation-row > button + button {
+    grid-column: 3;
+  }
+}
+@media (max-width: 750px) {
+  #renderPreparation .overview-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 550px) {
+  .ef-preparation-delivery {
+    padding: 12px;
+  }
+  .ef-preparation-row {
+    gap: 8px;
+    grid-template-columns: 20px minmax(100px, 1fr);
+  }
+  .ef-preparation-row > span,
+  .ef-preparation-row > div,
+  .ef-preparation-row > button,
+  .ef-preparation-row > button + button {
+    grid-column: 2;
+  }
+  .ef-preparation-footer {
+    justify-content: flex-start;
+  }
+}

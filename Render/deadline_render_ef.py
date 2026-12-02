@@ -292,6 +292,13 @@ class RenderEF(NasSubmission):
                     "O render de origem precisa permanecer aprovado para enviar a alta."
                 )
             actor = request.get("confirmado_por") or request.get("criado_por")
+            technical_preparation = request.get(
+                "preparacao_origem"
+            ) == "AUTOMATICA" and not request.get("confirmado_em")
+            if request.get("preparacao_origem") == "AUTOMATICA":
+                from deadline_ef_automatic import validate_delivery_context
+
+                validate_delivery_context(cursor, request)
             cursor.execute(
                 """SELECT u.nivel_acesso,c.nome AS cargo FROM usuario u
                 LEFT JOIN usuario_cargo uc ON uc.usuario_id=u.idusuario LEFT JOIN cargo c ON c.id=uc.cargo_id
@@ -307,12 +314,14 @@ class RenderEF(NasSubmission):
                 )
                 for u in users
             )
-            if not users:
+            if not users and not technical_preparation:
                 raise RuntimeError(
                     "O usuário responsável pela solicitação não está mais ativo."
                 )
-            if not manager and int(context.get("responsavel_id") or 0) != int(
-                actor or 0
+            if (
+                not technical_preparation
+                and not manager
+                and int(context.get("responsavel_id") or 0) != int(actor or 0)
             ):
                 cursor.execute(
                     "SELECT idfuncao_imagem FROM funcao_imagem WHERE imagem_id=%s AND colaborador_id=%s AND funcao_id IN (4,6) LIMIT 1",
@@ -338,6 +347,18 @@ class RenderEF(NasSubmission):
                 (request["imagem_id"], context["status_id"]),
             )
             existing = cursor.fetchone()
+            if (
+                request.get("preparacao_origem") == "AUTOMATICA"
+                and existing
+                and existing["idrender_alta"] != request.get("render_ef_id")
+                and not (
+                    request.get("novo_job_id")
+                    and existing.get("deadline_job_id") == request["novo_job_id"]
+                )
+            ):
+                raise RuntimeError(
+                    "Registro EF preexistente. Preservado sem alterar responsável ou submeter outro Job."
+                )
             if (
                 existing
                 and existing["deadline_job_id"]
@@ -500,6 +521,9 @@ class RenderEF(NasSubmission):
         )
         context = self.context(request)
         data, info, files = self.source(request)
+        from deadline_ef_rules import validate_output_identity
+
+        validate_output_identity(context, info.get("RenderOutput", ""))
         keys = {k.lower(): k for k in info}
         wkey, hkey = keys["renderwidth"], keys["renderheight"]
         width, height = int(info[wkey]), int(info[hkey])
@@ -602,6 +626,11 @@ class RenderEF(NasSubmission):
             raise RuntimeError(
                 "Submissão real desabilitada. Aguarde autorização para o teste controlado da farm."
             )
+        from deadline_ef_rules import validate_output_identity
+
+        validate_output_identity(
+            context, plan.get("outputs", {}).get("RenderOutput", "")
+        )
         source_data, info, files = self.source(request)
         if (
             snapshot(info) != plan["snapshot"]
@@ -861,6 +890,10 @@ class RenderEF(NasSubmission):
         return result, data
 
     def execute(self, request: dict):
+        if request.get("preparacao_origem") == "AUTOMATICA" and (
+            not request.get("confirmado_por") or not request.get("confirmado_em")
+        ):
+            raise RuntimeError("Autorização humana ausente; submissão bloqueada.")
         plan = json.loads(request["plano_json"])
         context = self.context(request)
         if request.get("submissao_iniciada_em") and not request.get("novo_job_id"):
@@ -1036,4 +1069,21 @@ class RenderEF(NasSubmission):
                 status="ATENCAO" if uncertain else "ERRO",
                 novo_job_id=request.get("novo_job_id"),
             )
+            if (
+                request.get("preparacao_origem") == "AUTOMATICA"
+                and not request.get("novo_job_id")
+                and not request.get("submissao_iniciada_em")
+                and request.get("confirmado_em")
+            ):
+                # Keep the user's authorization event, but require a new review
+                # after failed preflight. No submitted/running job is touched.
+                with self.db.transaction() as cursor:
+                    cursor.execute(
+                        "UPDATE render_ef_solicitacoes SET confirmado_por=NULL,confirmado_em=NULL WHERE id=%s AND worker_id=%s AND status='ERRO' AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL",
+                        (request["id"], self.worker.settings.worker_id),
+                    )
+                    cursor.execute(
+                        "INSERT INTO render_ef_eventos (solicitacao_id,etapa,status,mensagem) VALUES (%s,'REVALIDACAO','ERRO','Autorização invalidada antes da submissão; necessária nova conferência.')",
+                        (request["id"],),
+                    )
         return True

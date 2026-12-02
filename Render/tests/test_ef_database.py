@@ -96,6 +96,7 @@ class DatabaseTests(unittest.TestCase):
             first=c.fetchone()[0]
         def result(attempt,job):
             content=fixture();content.update(attempt_id=attempt,job_id=job)
+            content['plugin_info']={k:v.replace('QA_TEST','QA10') if isinstance(v,str) else v for k,v in content['plugin_info'].items()}
             return {'content':content,'sha256':digest(content),'normalized':normalize(content['job_info'],content['plugin_info'],content['metadata']),'origin':'DEADLINE_ATIVO','state':'CAPTURADO'}
         attempt={'id':first,'imagem_id':10,'deadline_job_id':'d'*24}
         store.queue(attempt);reserved=store.reserve();self.assertEqual(reserved,attempt)
@@ -233,10 +234,10 @@ class DatabaseTests(unittest.TestCase):
         result=self.api({'action':'prepare','render_id':10,'origin':'NAS','file_id':101,'client_key':str(uuid.uuid4()),'file_confirmed':'1'})
         request=result['request']
         with self.db.cursor() as c:
-            c.execute("UPDATE render_ef_solicitacoes SET status='PRONTO',plano_json='{}' WHERE id=%s",(request['id'],))
+            c.execute("UPDATE render_ef_solicitacoes SET status='PRONTO',plano_json='{\"width\":5000,\"height\":2813}' WHERE id=%s",(request['id'],))
             c.execute("UPDATE deadline_workers SET status='DRY_RUN',detalhes='{\"snapshot_flow_enabled\":true,\"ef_submit_enabled\":true}'")
         import hashlib
-        response=self.api({'action':'confirm','render_id':10,'request_id':request['id'],'plan_hash':hashlib.sha256(b'{}').hexdigest()})
+        response=self.api({'action':'confirm','render_id':10,'request_id':request['id'],'plan_hash':hashlib.sha256(b'{"width":5000,"height":2813}').hexdigest()})
         self.assertEqual(response['status'],'sucesso',response)
         self.assertEqual(response['request']['status'],'EXECUTAR_V2')
         # No worker is run; this only enqueues an isolated database fixture.

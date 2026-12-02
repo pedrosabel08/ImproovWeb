@@ -56,13 +56,16 @@ def snapshot_plan(
 ):
     from deadline_snapshots import digest, normalize
     from deadline_render_ef import snapshot
+    from deadline_ef_rules import validate_output_identity
 
-    if not request.get("arquivo_confirmado_por") or not request.get(
+    automatic_selection = json.loads(request.get('selecao_automatica_json') or '{}')
+    if not automatic_selection and (not request.get("arquivo_confirmado_por") or not request.get(
         "arquivo_confirmado_em"
-    ):
+    )):
         raise ValueError(
             "Confirme explicitamente o arquivo .max final antes de preparar a alta."
         )
+    validate_output_identity(context, content['plugin_info'].get('RenderOutput', ''))
     job, plugin = dict(content["job_info"]), dict(content["plugin_info"])
     if job.get("Plugin", "").lower() != "3dsmax" or plugin.get("Version") != "2024":
         raise ValueError("Snapshot não contém um job 3ds Max 2024 compatível.")
@@ -117,7 +120,10 @@ def snapshot_plan(
         resolution_source = "Dimensões confirmadas pelo colaborador"
     edge = int(selection.get("edge", 5000))
     new_w, new_h = dimensions(width, height, edge)
-    if edge < max(width, height):
+    if request.get('preparacao_origem') == 'AUTOMATICA':
+        from deadline_ef_rules import required_resolution
+        new_w, new_h = required_resolution(context['imagem_nome'], width, height)
+    elif edge < max(width, height):
         raise ValueError(
             "O tamanho de alta não pode reduzir a resolução original confirmada."
         )
@@ -243,8 +249,9 @@ def snapshot_plan(
         "rounding": True,
         "selection": selection,
         "file_confirmation": {
-            "by": request["arquivo_confirmado_por"],
-            "at": str(request["arquivo_confirmado_em"]),
+            "by": request.get("arquivo_confirmado_por"),
+            "at": str(request.get("arquivo_confirmado_em") or ''),
+            "selection": "AUTOMATICA" if automatic_selection else "MANUAL",
         },
     }
     plan["parameter_sources"]["resolution"] = resolution_source
@@ -355,6 +362,9 @@ class NasSubmission:
             return
         del self.file_checks[request["id"]]
         before = check[1].result()
+        automatic = json.loads(request.get('selecao_automatica_json') or '{}')
+        if automatic and before != automatic.get('fingerprint'):
+            raise RuntimeError('O MAX selecionado automaticamente mudou. Selecione novamente o arquivo final.')
         selection = json.loads(request.get("configuracao_json") or "{}")
         normalized = normalize(
             content["job_info"], content["plugin_info"], content["metadata"]
@@ -417,6 +427,8 @@ class NasSubmission:
             flow_enabled,
         )
 
+        from deadline_ef_rules import validate_output_identity
+        validate_output_identity(self.context(request), plan.get('source_info', {}).get('RenderOutput', ''))
         if not flow_enabled():
             raise RuntimeError(
                 "Preparação por snapshots desabilitada para novos envios."

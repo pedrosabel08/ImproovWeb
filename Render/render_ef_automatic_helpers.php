@@ -1,0 +1,21 @@
+<?php
+
+/** No NAS IO while holding database locks. Worker repeats file validation before submission. */
+function render_ef_auto_context(mysqli $conn, array $request): void
+{
+    if (($request['preparacao_origem'] ?? '') !== 'AUTOMATICA') {
+        return;
+    }
+    $link = render_ef_rows($conn, "SELECT ei.id FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id
+        JOIN obra o ON o.idobra=e.obra_id JOIN status_imagem s ON s.idstatus=e.status_id
+        JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=ei.imagem_id
+        WHERE ei.imagem_id=? AND e.obra_id=i.obra_id AND UPPER(s.nome_status)='EF' AND o.status_obra=0
+        AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%' LIMIT 1", 'i', [(int)$request['imagem_id']]);
+    if (!$link) {
+        throw new RuntimeException('A imagem não possui mais vínculo com entrega EF elegível.');
+    }
+    $owners = render_ef_rows($conn, "SELECT idcolaborador FROM colaborador WHERE LOWER(TRIM(nome_colaborador))='flow' AND ativo=1");
+    if (count($owners) !== 1 || (int)$owners[0]['idcolaborador'] !== (int)$request['responsavel_ef_id']) {
+        throw new RuntimeException('Colaborador Flow não localizado de maneira inequívoca.');
+    }
+}

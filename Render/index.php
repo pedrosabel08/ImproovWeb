@@ -131,6 +131,7 @@ $conn->close();
         </div>
 
         <?php require __DIR__ . '/overview-panel.php'; ?>
+        <?php require __DIR__ . '/preparation-panel.php'; ?>
         <section id="renderLibrary" class="render-library" role="tabpanel" aria-labelledby="tabPending">
             <section class="overview-metrics" id="renderMetrics" aria-label="Indicadores de renders">
                 <?php foreach ([
@@ -644,6 +645,7 @@ $conn->close();
     <script src="<?php echo asset_url('reference-review.js') . '&t=' . filemtime(__DIR__ . '/reference-review.js'); ?>"></script>
     <script src="<?php echo asset_url('../assets/js/thinking-orbs.js'); ?>"></script>
     <script src="<?php echo asset_url('render-ef.js') . '&t=' . filemtime(__DIR__ . '/render-ef.js'); ?>"></script>
+    <script src="<?php echo asset_url('render-preparation.js') . '&t=' . filemtime(__DIR__ . '/render-preparation.js'); ?>"></script>
     <script src="<?php echo asset_url('farm.js') . '&t=' . filemtime(__DIR__ . '/farm.js'); ?>"></script>
     <script>window.FlowMotion && window.FlowMotion.init();</script>
     <script src="<?php echo asset_url('../script/sidebar.js'); ?>"></script>

@@ -44,7 +44,7 @@ class SnapshotTests(unittest.TestCase):
         base = '12.RAY_DOM Living Apto tipo 4 com vista real fotografica'
         content['plugin_info']['RenderOutput'] = 'M:\\RAY_DOM\\R00\\' + base + '_R00..exr'
         content['plugin_info']['RenderElementOutputFilename0'] = 'M:\\RAY_DOM\\R00\\' + base + '_R00_CESSENTIAL_Direct..exr'
-        built = plan(content)
+        built = snapshot_plan(content,record(content),request(),{'imagem_id':10,'imagem_nome':base,'nomenclatura':'RAY_DOM'},r'\\192.168.0.250\clientes\2026\RAY_DOM\final.max',{'sha256':'b'*64,'size':20,'mtime_ns':1},{'edge':5000})
         self.assertTrue(built['destination'].endswith('\\EF\\' + base + '_EF'))
         self.assertTrue(built['outputs']['RenderOutput'].endswith('\\' + base + '_EF..exr'))
         self.assertTrue(built['outputs']['RenderElementOutputFilename0'].endswith('\\' + base + '_EF_CESSENTIAL_Direct..exr'))
@@ -184,15 +184,17 @@ class SnapshotTests(unittest.TestCase):
     def test_approval_selection_rejects_multiple_or_absent_candidates(self):
         from contextlib import contextmanager
         for values in [[],[{'id':1},{'id':2}],[{'id':5}]]:
+            values=[dict(v,render_id=10,imagem_id=10,deadline_job_id=str(v['id'])*24,status='ENCERRADA',motivo_encerramento='APROVADA_NO_FLOW') for v in values]
             cursor=Mock();cursor.fetchall.return_value=values
+            cursor.fetchone.return_value={'idrender_alta':10,'imagem_id':10,'status':'Aprovado','deadline_job_id':None}
             @contextmanager
             def transaction():yield cursor
             db=SimpleNamespace(transaction=transaction)
-            if len(values)==1:self.assertEqual(approved_attempt(db,request()),{'id':5})
+            if len(values)==1:self.assertEqual(approved_attempt(db,request())['id'],5)
             else:
                 with self.assertRaises(RuntimeError):approved_attempt(db,request())
             query=cursor.execute.call_args.args[0]
-            self.assertIn('APROVADA_NO_FLOW',query);self.assertNotIn('ORDER BY',query)
+            self.assertNotIn('ORDER BY',query)
 
     def test_snapshot_capture_restart_and_lost_database_commit_is_idempotent(self):
         worker=SimpleNamespace(database=Mock(),client=Mock(),logger=Mock())
@@ -210,6 +212,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_file_missing_and_file_changed_block_revalidation(self):
         service=RenderEF(SimpleNamespace(database=Mock(),client=Mock()))
+        service.context=Mock(return_value={'nomenclatura':'QA_TEST','imagem_nome':'Imagem QA'})
         service.selected_scene=Mock(return_value='missing.max')
         with patch.dict(os.environ,{'DEADLINE_EF_SNAPSHOT_ENABLED':'1'}),patch('deadline_snapshots.approved_attempt',return_value={'id':1,'deadline_job_id':'a'*24}),patch('deadline_snapshots.SnapshotStore') as store:
             store.return_value.get.return_value=record()
@@ -232,7 +235,7 @@ class SnapshotTests(unittest.TestCase):
                 return CommandResult(True,'JobID='+'b'*24)
             service.client.run.side_effect=submit
             with patch.dict(os.environ,{'DEADLINE_EF_SUBMIT_ENABLED':'1'}),patch('deadline_render_ef.ensure_smb_destination_ready'):
-                self.assertEqual(service.submit(request(),built,{}),'b'*24)
+                self.assertEqual(service.submit(request(),built,{'nomenclatura':'QA_TEST','imagem_nome':'Imagem QA'}),'b'*24)
             self.assertEqual(fingerprint(str(source)),fp)
             service.client.run.reset_mock()
             with patch.dict(os.environ,{'DEADLINE_EF_SUBMIT_ENABLED':'0'}):
@@ -250,7 +253,7 @@ class SnapshotTests(unittest.TestCase):
             service.source = Mock(return_value=({'_job_info': built['job_info']}, built['source_info'], built['files']))
             with patch.dict(os.environ, {'DEADLINE_EF_SUBMIT_ENABLED': '1'}):
                 with self.assertRaisesRegex(RuntimeError, 'Nenhuma saída será sobrescrita'):
-                    service.submit(request(), built, {})
+                    service.submit(request(), built, {'nomenclatura':'QA_TEST','imagem_nome':'Imagem QA'})
             self.assertEqual(existing.read_bytes(), b'previous render')
             service.client.run.assert_not_called()
 

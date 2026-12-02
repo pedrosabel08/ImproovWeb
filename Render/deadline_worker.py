@@ -170,6 +170,9 @@ class DeadlineWorker:
         deadline_monitor.EXTERNAL_LOGGER = self.logger
         self.business = deadline_monitor
         self.render_ef = RenderEF(self)
+        from deadline_ef_automatic import AutomaticEF
+
+        self.automatic_ef = AutomaticEF(self)
         from deadline_snapshots import SnapshotCapture
 
         self.snapshots = SnapshotCapture(self)
@@ -199,6 +202,8 @@ class DeadlineWorker:
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
     def process_one_command(self) -> bool:
+        if hasattr(self, "automatic_ef"):
+            self.automatic_ef.tick()
         if hasattr(self, "snapshots"):
             self.snapshots.tick()
         if self.render_ef.process_one():
@@ -684,6 +689,8 @@ class DeadlineWorker:
                     == "1",
                     "snapshot_capture_enabled": capture_enabled(),
                     "snapshot_flow_enabled": flow_enabled(),
+                    "ef_auto_enabled": os.getenv("DEADLINE_EF_AUTO_ENABLED", "0")
+                    == "1",
                     "snapshot_version": 1,
                 }
             )

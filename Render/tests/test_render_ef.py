@@ -226,7 +226,7 @@ class RenderEFTests(unittest.TestCase):
         business = SimpleNamespace(extract_render_output=Mock(return_value='output'),
                                    convert_deadline_render_path=Mock(return_value=r'M:\Obra\R00'))
         service = RenderEF(SimpleNamespace(database=None, client=Mock(), business=business))
-        service.context = Mock(return_value={'job_folder': r'M:\Obra\R00', 'imagem_nome': 'Imagem'})
+        service.context = Mock(return_value={'job_folder': r'M:\Obra\R00', 'imagem_nome': 'Imagem', 'nomenclatura':'Obra'})
         info = {'RenderWidth': '1000', 'RenderHeight': '500', 'RenderOutput': r'M:\Obra\R00\img.exr'}
         data = {'PluginDataFileName': 'img.max', 'PluginDataFileSize': '1', '_job_info': {}}
         service.source = Mock(return_value=(data, info, ['img.max']))
@@ -299,9 +299,9 @@ class RenderEFTests(unittest.TestCase):
                 },
             }
             request = {"id": 7, "origem_job_id": "a" * 24}
-            self.assertEqual(service.submit(request, plan, {}), "b" * 24)
+            self.assertEqual(service.submit(request, plan, {'nomenclatura':'Obra','imagem_nome':'Imagem'}), "b" * 24)
             self.assertEqual(scene.read_bytes(), b"unchanged original scene")
-        service.storage.assert_called_once_with({}, plan["source_folder"], "inspect")
+        service.storage.assert_called_once_with({'nomenclatura':'Obra','imagem_nome':'Imagem'}, plan["source_folder"], "inspect")
         readiness.assert_called_once_with(destination, logger)
         self.assertEqual(len(seen), 1)
         job, plugin, auxiliaries = seen[0]
@@ -349,13 +349,14 @@ class RenderEFTests(unittest.TestCase):
                 "files": files,
                 "source_folder": r"\\192.168.0.250\renders2\Obra\R00\Imagem",
                 "destination": destination,
+                "outputs": {"RenderOutput": destination + r"\Imagem..exr"},
             }
             with patch(
                 "deadline_render_ef.ensure_smb_destination_ready",
                 side_effect=RuntimeError("sem permissao"),
             ):
                 with self.assertRaisesRegex(RuntimeError, "sem permissao"):
-                    service.submit({"id": 7, "origem_job_id": "a" * 24}, plan, {})
+                    service.submit({"id": 7, "origem_job_id": "a" * 24}, plan, {'nomenclatura':'Obra','imagem_nome':'Imagem'})
 
         client.run.assert_not_called()
 

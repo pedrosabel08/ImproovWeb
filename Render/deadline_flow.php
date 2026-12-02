@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/render_approval.php';
+
 const DEADLINE_TENTATIVA_AGUARDANDO_JOB = 'AGUARDANDO_JOB';
 const DEADLINE_TENTATIVA_VINCULADA = 'VINCULADA';
 const DEADLINE_TENTATIVA_EM_ANDAMENTO = 'EM_ANDAMENTO';
@@ -58,7 +60,7 @@ function deadline_flow_valid_job_id(?string $jobId): ?string
 function deadline_flow_lock_render(mysqli $conn, int $renderId): array
 {
     $stmt = $conn->prepare(
-        "SELECT idrender_alta, imagem_id, status_id, status, responsavel_id, deadline_job_id
+        "SELECT *
          FROM render_alta
          WHERE idrender_alta = ?
          FOR UPDATE"
@@ -467,9 +469,28 @@ function deadline_flow_approve_locked(mysqli $conn, int $renderId): array
     $attempt = deadline_flow_lock_active_attempt($conn, $renderId);
 
     if (!$attempt) {
-        $latestAttempt = deadline_flow_lock_latest_attempt($conn, $renderId);
-        if ($latestAttempt && (string) $latestAttempt['status'] === DEADLINE_TENTATIVA_CONCLUIDA_MANUALMENTE) {
-            $attempt = $latestAttempt;
+        // Repeated approval preserves its identity after deletion of the job.
+        if (!empty($render['tentativa_aprovada_id'])) {
+            $stmt = $conn->prepare("SELECT * FROM render_tentativas WHERE id=? AND render_id=? AND imagem_id=? AND (status='APROVADA' OR motivo_encerramento='APROVADA_NO_FLOW') FOR UPDATE");
+            $stmt->bind_param('iii', $render['tentativa_aprovada_id'], $renderId, $render['imagem_id']);
+            $stmt->execute();
+            $attempt = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            if (!$attempt) {
+                throw new RuntimeException('Vínculo da tentativa aprovada inválido.');
+            }
+            return ['tentativa_id' => (int)$attempt['id'], 'deadline_job_id' => $attempt['deadline_job_id'], 'command' => ['created' => false,'id' => null,'status' => null]];
+        }
+        $stmt = $conn->prepare("SELECT * FROM render_tentativas WHERE render_id=? AND status='CONCLUIDA_MANUALMENTE' FOR UPDATE");
+        $stmt->bind_param('i', $renderId);
+        $stmt->execute();
+        $manual = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        if (count($manual) > 1) {
+            throw new RuntimeException('Conclusão manual ambígua. Identifique a tentativa antes de aprovar.');
+        }
+        if (count($manual) === 1) {
+            $attempt = $manual[0];
         } else {
             deadline_flow_ensure_initial_attempt($conn, $renderId);
             $attempt = deadline_flow_lock_active_attempt($conn, $renderId);
@@ -515,6 +536,7 @@ function deadline_flow_approve_locked(mysqli $conn, int $renderId): array
         }
         $stmt->close();
 
+        deadline_flow_save_approval_pointer($conn, $render, $attemptId);
         // A exclusao pode ainda estar em fila. A chave unica torna esta garantia idempotente.
         $command = $jobId !== null
             ? deadline_flow_enqueue_delete($conn, $render, $attemptId, $jobId, 80)
@@ -621,6 +643,7 @@ function deadline_flow_approve_locked(mysqli $conn, int $renderId): array
         ];
     }
 
+    deadline_flow_save_approval_pointer($conn, $render, $attemptId);
     return [
         'tentativa_id' => $attemptId,
         'deadline_job_id' => $jobId,

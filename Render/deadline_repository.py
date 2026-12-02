@@ -907,10 +907,29 @@ class DeadlineRepository:
             if cursor.fetchone():
                 raise RuntimeError("Existe outra submissão ativa para a imagem.")
             cursor.execute(
-                "SELECT idrender_alta FROM render_alta WHERE imagem_id=%s AND status_id=%s FOR UPDATE",
+                "SELECT idrender_alta,deadline_job_id FROM render_alta WHERE imagem_id=%s AND status_id=%s FOR UPDATE",
                 (request["imagem_id"], context["status_id"]),
             )
             render = cursor.fetchone()
+            automatic_owner = None
+            if request.get("preparacao_origem") == "AUTOMATICA":
+                cursor.execute(
+                    "SELECT idcolaborador FROM colaborador WHERE LOWER(TRIM(nome_colaborador))='flow' AND ativo=1"
+                )
+                owners = cursor.fetchall()
+                if len(owners) != 1 or owners[0]["idcolaborador"] != request.get(
+                    "responsavel_ef_id"
+                ):
+                    raise RuntimeError(
+                        "Colaborador Flow não localizado de maneira inequívoca."
+                    )
+                automatic_owner = owners[0]["idcolaborador"]
+                if render and render.get("deadline_job_id") != request.get(
+                    "novo_job_id"
+                ):
+                    raise RuntimeError(
+                        "Render EF preexistente: responsável e registro preservados; revisar antes de enviar."
+                    )
             if not render:
                 cursor.execute(
                     "SELECT responsavel_id FROM render_alta WHERE idrender_alta=%s",
@@ -922,7 +941,11 @@ class DeadlineRepository:
                     (
                         request["imagem_id"],
                         context["status_id"],
-                        owner["responsavel_id"],
+                        (
+                            automatic_owner
+                            if automatic_owner is not None
+                            else owner["responsavel_id"]
+                        ),
                     ),
                 )
                 render = {"idrender_alta": cursor.lastrowid}

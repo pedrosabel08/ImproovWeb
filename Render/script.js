@@ -74,11 +74,13 @@ function setRenderView(view) {
     tab.setAttribute("aria-selected", String(selected));
     tab.tabIndex = selected ? 0 : -1;
   });
-  document.getElementById("renderLibrary").hidden = farm;
+  const preparation = view === "preparation";
+  document.getElementById("renderPreparation").hidden = !preparation;
+  document.getElementById("renderLibrary").hidden = farm || preparation;
   document.getElementById("renderFarm").hidden = !farm;
   $("#filters").removeClass("open");
   $("#filter-toggle-btn").attr("aria-expanded", "false");
-  if (!farm) {
+  if (!farm && !preparation) {
     document
       .getElementById("renderLibrary")
       .setAttribute(
@@ -114,6 +116,7 @@ function setRenderView(view) {
   }
   document.querySelector(".render-center").scrollTop = 0;
   window.setRenderFarmActive?.(farm);
+  if (preparation) window.refreshRenderPreparations?.();
 }
 
 const renderTabs = [...document.querySelectorAll("[data-render-view]")];
@@ -121,10 +124,10 @@ renderTabs.forEach((tab, index) => {
   tab.addEventListener("click", () => setRenderView(tab.dataset.renderView));
   tab.addEventListener("keydown", (event) => {
     const destinations = {
-      ArrowLeft: (index + 2) % 3,
-      ArrowRight: (index + 1) % 3,
+      ArrowLeft: (index + renderTabs.length - 1) % renderTabs.length,
+      ArrowRight: (index + 1) % renderTabs.length,
       Home: 0,
-      End: 2,
+      End: renderTabs.length - 1,
     };
     if (!Object.hasOwn(destinations, event.key)) return;
     event.preventDefault();

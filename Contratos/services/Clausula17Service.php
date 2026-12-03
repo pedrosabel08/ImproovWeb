@@ -158,7 +158,7 @@ class Clausula17Service
         $linhas = array_merge($linhas, $this->buildModelagemComposicaoLines($funcoesNomes));
 
         if ($temPlantaHumanizada) {
-            $linhas[] = $this->buildPlantaHumanizadaBlock($finalizacaoInfo);
+            $linhas[] = $this->buildPlantaHumanizadaBlock($finalizacaoInfo, $nivelFinalizacao);
         } elseif ($temFinalizacaoEfetiva) {
             $linhas[] = $this->buildFinalizacaoBlock($finalizacaoInfo);
         }
@@ -402,21 +402,41 @@ class Clausula17Service
         return implode("\n", $html);
     }
 
-    private function buildPlantaHumanizadaBlock(array $finalizacaoInfo): string
+    private function buildPlantaHumanizadaBlock(array $finalizacaoInfo, ?int $nivel): string
     {
-        // Por enquanto, os valores informados são do Nível 1 (Heartstarter).
-        // Se vier outro nível, mantemos o título vindo do nível para não perder a informação.
         $titulo = $finalizacaoInfo['titulo'] ?? 'Artista Nivel 1 - Heartstarter';
+        $valoresPorNivel = [
+            1 => [
+                'Apto individual - R$ 130,00',
+                'Apto Variação (repetição com alteração de poucos itens) - R$ 80,00',
+                'Pavimento aptos/garagem - R$ 150,00',
+                'Pavimento de garagem (repetição com alteração de poucos itens) - R$ 80,00',
+                'Pavimento Lazer/Implantação grande - R$ 200,00',
+            ],
+            2 => [
+                'Apto individual - R$ 150,00',
+                'Apto Variação (repetição com alteração de poucos itens) - R$ 90,00',
+                'Pavimento aptos/garagem - R$ 180,00',
+                'Pavimento de garagem (repetição com alteração de poucos itens) - R$ 90,00',
+                'Pavimento Lazer/Implantação grande - R$ 220,00',
+            ],
+            3 => [
+                'Apto individual - R$ 180,00',
+                'Apto Variação (repetição com alteração de poucos itens) - R$ 100,00',
+                'Pavimento aptos/garagem - R$ 200,00',
+                'Pavimento de garagem (repetição com alteração de poucos itens) - R$ 100,00',
+                'Pavimento Lazer/Implantação grande - R$ 230,00',
+            ],
+        ];
+        $valores = $valoresPorNivel[$nivel ?? 0] ?? $valoresPorNivel[1];
 
         $html = [];
         $html[] = '<p>';
         $html[] = '<span class="titulo-funcao">Planta Humanizada:</span>';
         $html[] = '<span class="titulo-funcao">' . $this->escapeHtmlInline($titulo) . '</span>';
-        $html[] = '<span class="lista-seta-bullet">›</span><span class="lista-seta-text">Apto individual- R$ 130,00</span>';
-        $html[] = '<span class="lista-seta-bullet">›</span><span class="lista-seta-text">Apto Variação (repetição com alteração de poucos itens)- R$ 80,00</span>';
-        $html[] = '<span class="lista-seta-bullet">›</span><span class="lista-seta-text">Pavimento aptos/garagem- R$ 150,00</span>';
-        $html[] = '<span class="lista-seta-bullet">›</span><span class="lista-seta-text">Pavimento de garagem(repetição com alteração de poucos itens)- R$ 80,00</span>';
-        $html[] = '<span class="lista-seta-bullet">›</span><span class="lista-seta-text">Pavimento Lazer/Implantação grande R$ 200,00</span>';
+        foreach ($valores as $valor) {
+            $html[] = '<span class="lista-seta-bullet">›</span><span class="lista-seta-text">' . $this->escapeHtmlInline($valor) . '</span>';
+        }
         $html[] = '</p>';
 
         return implode("\n", $html);

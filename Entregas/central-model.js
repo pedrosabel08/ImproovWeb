@@ -103,9 +103,9 @@
           String(e.obra_id || e.obraId || e.id_obra || "") === state.obra) &&
         (!state.stage || normalize(e.nome_etapa) === normalize(state.stage)) &&
         (!state.search ||
-          normalize(`${e.nomenclatura} ${e.nome_etapa} ${e.id}`).includes(
-            normalize(state.search).trim(),
-          )),
+          normalize(
+            `${e.nomenclatura} ${e.nome_etapa} ${e.id} ${e.nomes_imagens || ""}`,
+          ).includes(normalize(state.search).trim())),
     );
   const filter = (list, state, today) =>
     baseFilter(list, state).filter(
@@ -115,24 +115,35 @@
     );
   const sort = (list, key) =>
     [...list].sort((a, b) => {
+      const completed = (e) =>
+        e.kanban_status === "concluida" ? date(e.data_conclusao) : "";
       const due = () =>
         (date(a.data_prevista) || "9999").localeCompare(
           date(b.data_prevista) || "9999",
         );
+      const recentCompletionFirst = () =>
+        (completed(b) || "0000").localeCompare(completed(a) || "0000");
       const name = () =>
         String(a.nomenclatura || "").localeCompare(
           String(b.nomenclatura || ""),
           "pt-BR",
           { numeric: true },
         );
+      if (key === "recent") return recentCompletionFirst() || due() || name();
       if (key === "progress")
         return (
+          recentCompletionFirst() ||
           Number(b.pct_entregue || 0) - Number(a.pct_entregue || 0) ||
           due() ||
           name()
         );
-      if (key === "obra") return name() || due();
-      return due() || name() || Number(a.id) - Number(b.id);
+      if (key === "obra") return recentCompletionFirst() || name() || due();
+      return (
+        recentCompletionFirst() ||
+        due() ||
+        name() ||
+        Number(a.id) - Number(b.id)
+      );
     });
   // Only dates supplied by the API may produce a temporal span.
   const span = (e, start, end) => {

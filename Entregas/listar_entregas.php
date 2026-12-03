@@ -36,6 +36,8 @@ $sql = "
         s.nome_status AS nome_etapa,
         o.nomenclatura,
 
+        GROUP_CONCAT(DISTINCT i.imagem_nome ORDER BY i.imagem_nome SEPARATOR ' ') AS nomes_imagens,
+
         COUNT(ei.id) AS total_itens,
 
         SUM(
@@ -105,7 +107,7 @@ $sql = "
     ORDER BY
         ready_count DESC,
         e.data_prevista ASC";
-        
+
 $res = $conn->query($sql);
 $out = [];
 $entregaIds = [];
@@ -151,6 +153,7 @@ while ($row = $res->fetch_assoc()) {
         'motivo_hold' => $row['motivo_hold'],
         'nome_etapa' => $row['nome_etapa'],
         'nomenclatura' => $row['nomenclatura'],
+        'nomes_imagens' => $row['nomes_imagens'] ?? '',
         'total_itens' => $total,
         'entregues' => $entregues,
         'pct_entregue' => round(floatval($row['pct_entregue']), 1),
@@ -185,12 +188,14 @@ $sqlP00 = "SELECT
     e.tipo_entrega,
     s.nome_status AS nome_etapa,
     o.nomenclatura,
+    GROUP_CONCAT(DISTINCT i.imagem_nome ORDER BY i.imagem_nome SEPARATOR ' ') AS nomes_imagens,
     COUNT(v.id) AS total_itens,
     SUM(CASE WHEN v.status NOT IN ('Pendente', 'Entrega pendente') THEN 1 ELSE 0 END) AS entregues_count,
     (SUM(CASE WHEN v.status NOT IN ('Pendente', 'Entrega pendente') THEN 1 ELSE 0 END) / GREATEST(COUNT(v.id), 1)) * 100 AS pct_entregue,
     SUM(CASE WHEN v.status = 'Entrega pendente' THEN 1 ELSE 0 END) AS ready_count
 FROM entregas e
 LEFT JOIN entregas_p00_versoes v ON v.entrega_id = e.id
+LEFT JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = v.imagem_id
 JOIN obra o ON e.obra_id = o.idobra
 JOIN status_imagem s ON e.status_id = s.idstatus
 " . PHP_EOL . $where_p00 . PHP_EOL . "GROUP BY e.id
@@ -232,6 +237,7 @@ if ($resP00) {
             'motivo_hold' => $row['motivo_hold'],
             'nome_etapa' => $row['nome_etapa'],
             'nomenclatura' => $row['nomenclatura'],
+            'nomes_imagens' => $row['nomes_imagens'] ?? '',
             'total_itens' => $total,
             'entregues' => $entregues,
             'pct_entregue' => round(floatval($row['pct_entregue']), 1),

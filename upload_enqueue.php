@@ -9,6 +9,10 @@ ini_set('display_errors', '0');
 require_once __DIR__ . '/FlowReview/ws_notify.php';
 require_once __DIR__ . '/FlowReview/pdf_approval_helpers.php';
 require_once __DIR__ . '/config/secure_env.php';
+if (isset($_SERVER['HTTP_X_FLOW_EF_REQUEST'])) {
+    require_once __DIR__ . '/helpers/render_ef_upload_intake.php';
+    flow_ef_upload_http();
+}
 require_once __DIR__ . '/helpers/janela_operacional_helper.php';
 $_enqueue_errors = [];
 $results = []; // inicializa cedo para o shutdown handler

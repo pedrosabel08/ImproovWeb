@@ -22,7 +22,7 @@ class RecoveryTransactions(unittest.TestCase):
     def setUpClass(cls):
         import pymysql
         cls.pymysql = pymysql
-        cls.config = dict(host='127.0.0.1', port=int(os.environ['FLOW_RECOVERY_TEST_PORT']), user='root', password='', charset='utf8mb4', autocommit=True)
+        cls.config = dict(host='127.0.0.1', port=int(os.environ['FLOW_RECOVERY_TEST_PORT']), user='root', password=os.getenv('FLOW_RECOVERY_TEST_PASSWORD', ''), charset='utf8mb4', autocommit=True)
         cls.schema = 'flow_recovery_test_' + uuid.uuid4().hex[:12]
         cls.admin = pymysql.connect(**cls.config)
         with cls.admin.cursor() as c:
@@ -30,6 +30,7 @@ class RecoveryTransactions(unittest.TestCase):
         cls.config['database'] = cls.schema
         cls.connection = pymysql.connect(**cls.config)
         with cls.connection.cursor() as c:
+            c.execute((Path(__file__).resolve().parents[2]/'sql/2026-12-03_render_ef_complementos.sql').read_text())
             c.execute('CREATE TABLE imagens_cliente_obra (idimagens_cliente_obra INT PRIMARY KEY,status_id INT) ENGINE=InnoDB')
             c.execute('CREATE TABLE render_tentativas (id INT AUTO_INCREMENT PRIMARY KEY,render_id INT,imagem_id INT,status_id INT,numero_tentativa INT,deadline_job_id VARCHAR(64),deadline_job_name VARCHAR(255),ativa INT,status VARCHAR(30),encerrado_em DATETIME,motivo_encerramento VARCHAR(255),vinculado_em DATETIME) ENGINE=InnoDB')
             c.execute('CREATE TABLE render_alta (idrender_alta INT PRIMARY KEY,imagem_id INT,status_id INT,responsavel_id INT,status VARCHAR(50),deadline_job_id VARCHAR(64),job_folder TEXT,excluido_em DATETIME,previa_jpg TEXT,has_error INT,errors TEXT) ENGINE=InnoDB')
@@ -48,6 +49,7 @@ class RecoveryTransactions(unittest.TestCase):
         self.old = plan()
         self.job_id = 'b' * 24
         with self.connection.cursor() as c:
+            c.execute('DELETE FROM render_ef_complementos')
             c.execute('DELETE FROM render_ef_eventos'); c.execute('DELETE FROM render_tentativa_eventos'); c.execute('DELETE FROM render_ef_solicitacoes'); c.execute('DELETE FROM render_tentativas'); c.execute('DELETE FROM render_alta'); c.execute('DELETE FROM imagens_cliente_obra')
             c.execute('INSERT INTO imagens_cliente_obra VALUES (10,9)')
             c.execute("INSERT INTO render_alta (idrender_alta,imagem_id,status_id,status,deadline_job_id) VALUES (99,10,9,'Erro',%s)", (self.job_id,))

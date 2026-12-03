@@ -456,6 +456,18 @@ function deadline_flow_rework_locked(mysqli $conn, int $renderId, string $flowSt
 
 function deadline_flow_approve_locked(mysqli $conn, int $renderId): array
 {
+    require_once __DIR__ . '/render_ef_approval.php';
+    deadline_flow_lock_render($conn, $renderId);
+    $technical = render_ef_technical_context($conn, $renderId);
+    $result = deadline_flow_approve_attempt_locked($conn, $renderId);
+    if ($technical) {
+        render_ef_record_technical_approval($conn, (int)$result['tentativa_id']);
+    }
+    return $result;
+}
+
+function deadline_flow_approve_attempt_locked(mysqli $conn, int $renderId): array
+{
     deadline_flow_require_schema($conn);
 
     $render = deadline_flow_lock_render($conn, $renderId);

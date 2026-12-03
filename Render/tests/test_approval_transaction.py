@@ -27,7 +27,7 @@ if (PHP_SAPI !== 'cli' || getenv('FLOW_APPROVAL_LOCAL_TEST') !== '1') exit(90);
 $schema = getenv('FLOW_APPROVAL_TEST_SCHEMA');
 if (!preg_match('/^flow_approval_test_[a-f0-9]{32}$/D', $schema)) exit(91);
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-$conn = new mysqli('127.0.0.1', 'root', '', $schema, (int)getenv('FLOW_APPROVAL_TEST_PORT'));
+$conn = new mysqli('127.0.0.1', 'root', getenv('FLOW_APPROVAL_TEST_PASSWORD') ?: '', $schema, (int)getenv('FLOW_APPROVAL_TEST_PORT'));
 $conn->set_charset('utf8mb4');
 require getenv('FLOW_APPROVAL_TEST_RENDER_DIR') . '/deadline_flow.php';
 $renderId = (int)getenv('FLOW_APPROVAL_TEST_RENDER_ID');
@@ -69,12 +69,12 @@ class ApprovalTransactionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import pymysql
-        # No configurable host/password or imported production settings.
+        # Fixed loopback host; no imported production settings.
         cls.port = int(os.environ['FLOW_APPROVAL_TEST_PORT'])
         if not 1024 <= cls.port <= 65535:
             raise RuntimeError('Explicit unprivileged local test port required')
         cls.php = os.getenv('FLOW_APPROVAL_TEST_PHP') or shutil.which('php') or r'C:\xampp\php\php.exe'
-        cls.connection = pymysql.connect(host='127.0.0.1', port=cls.port, user='root', password='',
+        cls.connection = pymysql.connect(host='127.0.0.1', port=cls.port, user='root', password=os.getenv('FLOW_APPROVAL_TEST_PASSWORD',''),
                                         charset='utf8mb4', autocommit=False,
                                         cursorclass=pymysql.cursors.DictCursor,
                                         connect_timeout=3, read_timeout=10, write_timeout=10)
@@ -93,6 +93,7 @@ class ApprovalTransactionTests(unittest.TestCase):
             cursor.execute('CREATE TABLE snapshot_fixture (id INT PRIMARY KEY,tentativa_id BIGINT UNSIGNED,sha256 CHAR(64),FOREIGN KEY(tentativa_id) REFERENCES render_tentativas(id) ON DELETE RESTRICT) ENGINE=InnoDB')
             cursor.execute('INSERT INTO imagens_cliente_obra VALUES (10),(20)')
             cursor.execute('INSERT INTO status_imagem VALUES (2)')
+            cursor.execute("ALTER TABLE status_imagem ADD nome_status VARCHAR(30) NOT NULL DEFAULT 'R00'")
         cls.connection.commit()
 
     @staticmethod

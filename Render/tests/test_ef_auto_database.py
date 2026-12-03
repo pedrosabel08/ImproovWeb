@@ -22,6 +22,7 @@ class AutomaticDatabaseTests(unittest.TestCase):
     def setUpClass(cls):
         legacy.DatabaseTests.setUpClass.__func__(cls)
         with cls.db.cursor() as c:
+            c.execute((cls.root/'sql/2026-12-03_render_ef_complementos.sql').read_text())
             for sql in (cls.root/'sql/2026-12-02_render_ef_automatic.sql').read_text().split(';'):
                 if sql.strip():c.execute(sql)
             c.execute('ALTER TABLE imagens_cliente_obra ADD substatus_id INT')
@@ -45,6 +46,7 @@ class AutomaticDatabaseTests(unittest.TestCase):
 
     def setUp(self):
         with self.db.cursor() as c:
+            c.execute('DELETE FROM render_ef_complementos')
             c.execute('DELETE FROM render_ef_preparacoes')
             c.execute('DELETE FROM render_tentativa_eventos')
             c.execute('UPDATE render_ef_solicitacoes SET render_ef_id=NULL')
@@ -113,6 +115,14 @@ class AutomaticDatabaseTests(unittest.TestCase):
             self.assertTrue(ef.process_one())
         final=self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE id=%s',(req['id'],))[0]
         self.assertEqual(final['status'],'CONCLUIDO',final['mensagem'])
+        complements=self.reader.rows('SELECT * FROM render_ef_complementos WHERE solicitacao_id=%s',(req['id'],))
+        self.assertEqual(len(complements),1)
+        payload=json.loads(complements[0]['payload_json'])
+        self.assertEqual(payload['actor'],7)
+        self.assertEqual(payload['owner'],38)
+        self.assertEqual(payload['fingerprint']['sha256'],'1'*64)
+        self.assertEqual(complements[0]['atribuicao_status'],'PENDENTE')
+        self.assertEqual(complements[0]['arquivo_status'],'PENDENTE')
         owner=self.reader.rows('SELECT responsavel_id,status FROM render_alta WHERE idrender_alta=%s',(final['render_ef_id'],))[0]
         self.assertEqual(owner['responsavel_id'],38)
         self.assertEqual(owner['status'],'Não iniciado')

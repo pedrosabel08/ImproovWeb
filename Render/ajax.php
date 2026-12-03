@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../config/session_bootstrap.php';
 require_once __DIR__ . '/../helpers/aprovacao_interna_helper.php';
+require_once __DIR__ . '/render_ef_approval.php';
 require_once __DIR__ . '/deadline_flow.php';
 require_once __DIR__ . '/render_overview.php';
 require_once __DIR__ . '/pos_referencias_helper.php';
@@ -1184,7 +1185,8 @@ if (isset($_POST['action'])) {
 
                 $isPlantaHumanizada = mb_strtolower(trim((string) ($render['tipo_imagem'] ?? '')), 'UTF-8') === 'planta humanizada';
                 $alteracao = aprovacao_interna_resolver_alteracao_por_render($conn, $renderId);
-                if ($alteracao && !aprovacao_interna_tem_registro($conn, (int) $alteracao['funcao_imagem_id'], (int) $alteracao['status_id'])) {
+                $technicalEf = render_ef_technical_context($conn, $renderId);
+                if (!$technicalEf && $alteracao && !aprovacao_interna_tem_registro($conn, (int) $alteracao['funcao_imagem_id'], (int) $alteracao['status_id'])) {
                     $origin = strtolower(trim((string) ($_POST['approval_origin'] ?? '')));
                     if (!in_array($origin, ['presencial', 'whatsapp'], true)) {
                         $conn->rollback();
@@ -1336,9 +1338,15 @@ if (isset($_POST['action'])) {
                 break;
             }
             $pendingInternalApproval = false;
+            try {
+                $technicalEf = ($_POST['for_approval'] ?? '') === '1' && render_ef_technical_context($conn, $renderId);
+            } catch (Throwable $e) {
+                echo json_encode(['status' => 'erro','message' => $e->getMessage()]);
+                break;
+            }
             if (($_POST['for_approval'] ?? '') === '1') {
                 $alteracao = aprovacao_interna_resolver_alteracao_por_render($conn, $renderId);
-                $pendingInternalApproval = $alteracao && !aprovacao_interna_tem_registro(
+                $pendingInternalApproval = !$technicalEf && $alteracao && !aprovacao_interna_tem_registro(
                     $conn,
                     (int) $alteracao['funcao_imagem_id'],
                     (int) $alteracao['status_id']
@@ -1357,6 +1365,7 @@ if (isset($_POST['action'])) {
                 'pos_producao_id' => $posId,
                 'main_reference_id' => $primaryId,
                 'main_preview' => (string)($review['previa_jpg'] ?? ''),
+                'technical_ef' => $technicalEf,
                 'references' => $references,
                 'pending_internal_approval' => $pendingInternalApproval,
             ]);
@@ -1521,6 +1530,12 @@ if (isset($_POST['action'])) {
                 $isPlantaHumanizadaRender = false;
 
                 if (strtolower($status) === 'aprovado') {
+                    try {
+                        $technicalEf = render_ef_technical_context($conn, (int)$idrender_alta);
+                    } catch (Throwable $e) {
+                        echo json_encode(['status' => 'erro','message' => $e->getMessage()]);
+                        break;
+                    }
                     $stmtTipoImagem = $conn->prepare('SELECT i.tipo_imagem
                         FROM render_alta r
                         JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = r.imagem_id
@@ -1535,7 +1550,7 @@ if (isset($_POST['action'])) {
                     aprovacao_interna_ensure_schema($conn);
                     $alteracaoAprovacao = aprovacao_interna_resolver_alteracao_por_render($conn, (int)$idrender_alta);
 
-                    if ($alteracaoAprovacao) {
+                    if (!$technicalEf && $alteracaoAprovacao) {
                         $logs[] = 'aprovacao_interna.alteracao_detectada=' . $alteracaoAprovacao['funcao_imagem_id'];
                         $temAprovacaoInterna = aprovacao_interna_tem_registro(
                             $conn,

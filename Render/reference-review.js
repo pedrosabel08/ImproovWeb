@@ -3,6 +3,7 @@
     renderId: 0,
     posId: 0,
     approvalOrigin: null,
+    technicalEf: false,
     editOnly: false,
     items: [],
     current: null,
@@ -592,7 +593,10 @@
             r.json(),
           );
         let response = await submit();
-        if (response.status === "aprovacao_interna_pendente") {
+        if (
+          !state.technicalEf &&
+          response.status === "aprovacao_interna_pendente"
+        ) {
           const origin = await window.mostrarModalAprovacaoInterna();
           if (!origin) return;
           state.approvalOrigin = origin;
@@ -644,7 +648,7 @@
           return;
         }
         let approvalOrigin = null;
-        if (!editOnly && data.pending_internal_approval) {
+        if (!editOnly && !data.technical_ef && data.pending_internal_approval) {
           approvalOrigin = await window.mostrarModalAprovacaoInterna();
           if (!approvalOrigin) return;
         }
@@ -657,6 +661,7 @@
         }
         state.renderId = Number(renderId);
         state.approvalOrigin = approvalOrigin;
+        state.technicalEf = data.technical_ef === true;
         state.editOnly = editOnly;
         byId("rrCommentText").value = "";
         byId("rrConfirm").textContent = editOnly

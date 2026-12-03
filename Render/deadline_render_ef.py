@@ -901,6 +901,9 @@ class RenderEF(NasSubmission):
                 return
         fresh_submission = not request.get("novo_job_id")
         if fresh_submission:
+            from deadline_ef_complements import require_schema
+
+            require_schema(self.db)
             if not self.submit(request, plan, context):
                 return
         job_result, data = self.validate(request, plan)

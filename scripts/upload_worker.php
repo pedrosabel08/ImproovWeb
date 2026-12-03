@@ -1,4 +1,6 @@
 <?php
+// Isolated tests load the actual transfer/finalization functions without starting a worker.
+if (PHP_SAPI === 'cli' && defined('FLOW_UPLOAD_WORKER_LIBRARY')) return;
 
 // CLI worker: processa arquivos em uploads/staging e os envia via SFTP ao NAS.
 // Uso: php scripts/upload_worker.php
@@ -7,6 +9,7 @@ require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/../config/secure_env.php';
 require_once __DIR__ . '/../FlowReview/pdf_approval_helpers.php';
+require_once __DIR__ . '/../helpers/render_ef_complementos_helper.php';
 
 use phpseclib3\Net\SFTP;
 use phpseclib3\Exception\UnableToConnectException;
@@ -939,7 +942,7 @@ function create_log_entries_if_missing(string $metaPath, array &$meta, string $r
 
     if (!empty($createIds)) {
         $meta['log_ids'] = $createIds;
-        writeMeta($metaPath, $meta);
+        if ($metaPath !== '') writeMeta($metaPath, $meta);
     }
 }
 
@@ -1525,6 +1528,8 @@ function send_slack_notification_for_colaborador($colaborador_id, array $meta, $
 
 // Process loop (single run or daemon loop)
 do {
+    try { process_ef_complements(); }
+    catch (Throwable $e) { worker_log('Complementos EF: ' . $e->getMessage(), 'ERROR'); }
     // Publicações aprovadas usam o mesmo worker para copiar VPS -> NAS.
     process_approved_pdf_publications();
 
@@ -1580,6 +1585,14 @@ do {
         if (!$meta) {
             worker_log("Erro ao ler metadados: {$processingMeta}", 'ERROR');
             rename($processingMeta, $failedDir . '/' . basename($processingMeta));
+            continue;
+        }
+
+        if (isset($meta['ef_request_id'])) {
+            // The same queue/claim/recovery envelope; immutable context comes from DB only.
+            process_ef_complements();
+            $receipt = flow_ef_sql($conn, 'SELECT arquivo_status FROM render_ef_complementos WHERE solicitacao_id=?', [(int)$meta['ef_request_id']])->get_result()->fetch_assoc();
+            if ($receipt && $receipt['arquivo_status'] === 'CONCLUIDO') @rename($processingMeta, $processedDir.'/'.basename($processingMeta));
             continue;
         }
 
@@ -1806,7 +1819,7 @@ do {
                 ?: strtoupper(mb_substr($semAcento, 0, 3, 'UTF-8'));
             $nome_base = "{$numeroImagem}.{$nomenclatura_clean}-{$primeiraPalavra_clean}-{$tipo}-{$processo}";
             $revisao = resolve_revisao_worker($dataIdFuncoes);
-            $nome_final = "{$nome_base}-{$revisao}.{$ext}";
+            $nome_final = flow_upload_image_filename($numeroImagem, $nomenclatura_clean, $primeiraPalavra_clean, $tipo, $processo, $revisao, $ext);
 
             // Regras de pasta determinadas pelo funcao_id de funcao_imagem.
             // O nome legado e usado apenas para jobs antigos sem referencia.

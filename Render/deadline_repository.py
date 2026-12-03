@@ -1045,6 +1045,9 @@ class DeadlineRepository:
                     "tentativa_aprovada_id": plan.get("approved_attempt_id"),
                 },
             )
+            from deadline_ef_complements import enqueue
+
+            enqueue(cursor, request, context, plan, render_id)
             cursor.execute("SELECT * FROM render_tentativas WHERE id=%s", (attempt_id,))
             return cursor.fetchone()
 

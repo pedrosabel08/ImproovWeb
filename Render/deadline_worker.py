@@ -173,6 +173,9 @@ class DeadlineWorker:
         from deadline_ef_automatic import AutomaticEF
 
         self.automatic_ef = AutomaticEF(self)
+        from deadline_ef_upload import EFUpload
+
+        self.ef_upload = EFUpload(self)
         from deadline_snapshots import SnapshotCapture
 
         self.snapshots = SnapshotCapture(self)
@@ -202,6 +205,8 @@ class DeadlineWorker:
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
     def process_one_command(self) -> bool:
+        if hasattr(self, "ef_upload"):
+            self.ef_upload.tick()
         if hasattr(self, "automatic_ef"):
             self.automatic_ef.tick()
         if hasattr(self, "snapshots"):

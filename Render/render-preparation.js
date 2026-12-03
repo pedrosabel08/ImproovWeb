@@ -242,35 +242,85 @@
       );
       return;
     }
-    const canResolve = /tentativa|únic|ambígu/i.test(item.mensagem);
-    if (!canResolve) {
-      await Swal.fire({ title: "Impedimento", text: item.mensagem });
-      return;
-    }
+    const code = item.evidence?.blocker_code;
+    let canResolve = code
+      ? code === "AMBIGUIDADE_TENTATIVAS_APROVADAS"
+      : /tentativa|únic|ambígu/i.test(item.mensagem);
     try {
       const data = await api({ action: "candidates", id: item.id });
+      canResolve =
+        canResolve &&
+        data.items.some((candidate) => !candidate.tentativa_aprovada_id);
       const content = node("div"),
         title = node("p", item.imagem_nome),
         intro = node(
           "p",
-          "Selecione a tentativa correspondente à versão aprovada. A data, isoladamente, não comprova a aprovação.",
+          canResolve
+            ? "Selecione a tentativa correspondente à versão aprovada. A data, isoladamente, não comprova a aprovação."
+            : "Confira a aprovação identificada e a evidência do impedimento. Use Reprocessar para atualizar a análise após a correção da causa.",
         );
-      content.append(title, intro);
+      content.append(title, node("p", item.mensagem), intro);
+      if (data.latest_max)
+        content.append(
+          node(
+            "p",
+            `Último MAX válido: #${data.latest_max.id} · ${data.latest_max.nome_arquivo} · ${data.latest_max.criado_em}`,
+          ),
+        );
+      else
+        content.append(
+          node("p", "Último MAX final válido não localizado no arquivo_log."),
+        );
+      const historyButton = button(
+        "Consultar histórico (somente leitura)",
+        async () => {
+          historyButton.disabled = true;
+          try {
+            const historical = await api({
+              action: "candidates",
+              id: item.id,
+              history: 1,
+            });
+            const details = node("details");
+            details.open = true;
+            details.append(node("summary", "Tentativas históricas — consulta"));
+            historical.items.forEach((c) =>
+              details.append(
+                node(
+                  "p",
+                  `Tentativa ${c.id} · ${c.stage_name || "Revisão desconhecida"} · ${c.max || "MAX indisponível"}`,
+                ),
+              ),
+            );
+            content.append(details);
+          } catch (error) {
+            historyButton.disabled = false;
+            feedback(error.message);
+          }
+        },
+      );
+      content.append(historyButton);
       data.items.forEach((candidate) => {
         const label = node("label", undefined, "ef-candidate"),
           radio = node("input");
         radio.type = "radio";
+        radio.disabled = !canResolve;
+        radio.checked = !!candidate.tentativa_aprovada_id;
         radio.name = "approved-attempt";
         radio.value = candidate.id;
         label.append(
           radio,
           node(
             "strong",
-            `Tentativa ${candidate.id} · revisão ${candidate.numero_tentativa}`,
+            `Tentativa ${candidate.id} · ${candidate.stage_name || "Revisão indisponível"} · execução ${candidate.numero_tentativa}`,
           ),
           node(
             "small",
             `Render ${candidate.render_id} · ${candidate.vinculado_em || "Data indisponível"} · ${candidate.resolucao || "Resolução indisponível"} · ${candidate.status}`,
+          ),
+          node(
+            "small",
+            "Nome original do envio e etapa do Flow podem diferir. Correspondência depende do conteúdo e do vínculo de upload.",
           ),
           node(
             "small",
@@ -297,14 +347,15 @@
       );
       hint.id = "efEvidenceHint";
       evidence.setAttribute("aria-describedby", hint.id);
-      content.append(evidenceLabel, evidence, hint);
+      if (canResolve) content.append(evidenceLabel, evidence, hint);
       const result = await Swal.fire({
         title: "Identificar render aprovado",
         html: content,
         showCancelButton: true,
-        confirmButtonText: "Confirmar tentativa",
+        confirmButtonText: canResolve ? "Confirmar tentativa" : "Fechar",
         cancelButtonText: "Cancelar",
         preConfirm: () => {
+          if (!canResolve) return true;
           const chosen = content.querySelector("input:checked");
           if (!chosen) {
             Swal.showValidationMessage(
@@ -322,7 +373,8 @@
           return { attempt_id: chosen.value, evidence: evidence.value.trim() };
         },
       });
-      if (result.isConfirmed) await act("resolve", item, result.value);
+      if (result.isConfirmed && canResolve)
+        await act("resolve", item, result.value);
     } catch (error) {
       feedback(error.message);
     }

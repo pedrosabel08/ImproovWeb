@@ -163,7 +163,12 @@ try {
     if ($request && $request['origem_job_id']) {
         $snapshotState = render_ef_rows($conn, 'SELECT s.id,s.deadline_job_id,s.tentativa_id,s.estado,s.capturado_em FROM render_job_snapshots s WHERE s.deadline_job_id=?', 's', [$request['origem_job_id']])[0] ?? null;
     }
-    echo json_encode(['status' => 'sucesso','schema_ready' => true,'worker_online' => (bool)$worker,'submission_enabled' => $enabled,'snapshot_enabled' => $worker && !empty(json_decode($worker['detalhes'], true)['snapshot_flow_enabled']),'snapshot' => $snapshotState,'files' => $files,'context' => $context,'runtime' => $runtime,'request' => render_ef_public_request($request),'history' => $history], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    $latestMax = render_ef_latest_max($files);
+    $historicalFiles = $files;
+    if (($request['preparacao_origem'] ?? '') === 'AUTOMATICA') {
+        $files = array_values(array_filter($files, static fn($file) => (int)$file['id'] === (int)($latestMax['id'] ?? 0) || (int)$file['id'] === (int)($request['arquivo_log_id'] ?? 0)));
+    }
+    echo json_encode(['status' => 'sucesso','schema_ready' => true,'worker_online' => (bool)$worker,'submission_enabled' => $enabled,'snapshot_enabled' => $worker && !empty(json_decode($worker['detalhes'], true)['snapshot_flow_enabled']),'snapshot' => $snapshotState,'files' => $files,'historical_files' => $historicalFiles,'latest_max' => $latestMax,'context' => $context,'runtime' => $runtime,'request' => render_ef_public_request($request),'history' => $history], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $error) {
     if (isset($conn)) {
         try {

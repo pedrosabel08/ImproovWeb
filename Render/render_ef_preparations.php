@@ -82,18 +82,17 @@ try {
             http_response_code(403);
             throw new RuntimeException('Preparação indisponível ou sem permissão.');
         }
-        $candidates = render_ef_rows($conn, "SELECT rt.id,rt.render_id,rt.numero_tentativa,rt.deadline_job_id,rt.status,rt.vinculado_em,rt.encerrado_em,s.id snapshot_id,s.normalizado_json
-          FROM render_tentativas rt JOIN render_alta r ON r.idrender_alta=rt.render_id AND r.imagem_id=rt.imagem_id
-          LEFT JOIN render_job_snapshots s ON s.tentativa_id=rt.id AND s.imagem_id=rt.imagem_id AND s.deadline_job_id=rt.deadline_job_id
-          WHERE rt.imagem_id=? AND r.status='Aprovado' AND r.excluido_em IS NULL AND rt.deadline_job_id IS NOT NULL
-          AND (rt.status='APROVADA' OR rt.motivo_encerramento='APROVADA_NO_FLOW') ORDER BY rt.id", 'i', [(int)$item['imagem_id']]);
+        $latest = render_ef_latest_max(render_ef_files($conn, (int)$item['imagem_id']));
+        $history = ($_GET['history'] ?? '') === '1';
+        $candidates = render_ef_approval_candidates($conn, (int)$item['imagem_id'], $latest, $history);
         foreach ($candidates as &$candidate) {
             $normalized = json_decode($candidate['normalizado_json'] ?? '{}', true) ?: [];
             $candidate['resolucao'] = !empty($normalized['RenderWidth']) && !empty($normalized['RenderHeight']) ? $normalized['RenderWidth'].' × '.$normalized['RenderHeight'] : null;
             $candidate['max'] = $normalized['scene'] ?? null;
+            $candidate['max_match'] = null; // Upload renaming makes a filename comparison inconclusive.
             unset($candidate['normalizado_json']);
         } unset($candidate);
-        echo json_encode(['status' => 'sucesso','items' => $candidates], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        echo json_encode(['status' => 'sucesso','items' => $candidates,'latest_max' => $latest,'history' => $history], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
     if ($post) {
@@ -121,6 +120,11 @@ try {
             $attempt = render_ef_rows($conn, "SELECT rt.*,r.status render_status,r.tentativa_aprovada_id FROM render_tentativas rt JOIN render_alta r ON r.idrender_alta=rt.render_id WHERE rt.id=? AND rt.imagem_id=? AND r.imagem_id=rt.imagem_id AND r.status='Aprovado' AND r.excluido_em IS NULL AND rt.deadline_job_id IS NOT NULL AND (rt.status='APROVADA' OR rt.motivo_encerramento='APROVADA_NO_FLOW') FOR UPDATE", 'ii', [$attemptId,(int)$row['imagem_id']])[0] ?? null;
             if (!$attempt || $attempt['tentativa_aprovada_id']) {
                 throw new RuntimeException('Tentativa inválida ou aprovação já resolvida. Recarregue.');
+            }
+            $latest = render_ef_latest_max(render_ef_files($conn, (int)$row['imagem_id']));
+            $currentCandidates = render_ef_approval_candidates($conn, (int)$row['imagem_id'], $latest);
+            if (!in_array($attemptId, array_map('intval', array_column($currentCandidates, 'id')), true)) {
+                throw new RuntimeException('A tentativa não pertence aos candidatos da revisão atual. Recarregue.');
             }
             deadline_flow_save_approval_pointer($conn, ['idrender_alta' => $attempt['render_id']], $attemptId);
             $audit = json_encode(['actor' => (int)$session['idcolaborador'],'evidence' => $evidence,'attempt_id' => $attemptId], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);

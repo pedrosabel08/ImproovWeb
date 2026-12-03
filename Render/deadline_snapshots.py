@@ -235,6 +235,14 @@ def export_snapshot(client, attempt, root=None):
                     "path": scene_path,
                     "fingerprint": assert_scene_access(scene_path),
                 }
+            elif primary:
+                # Contributor filename and Flow stage filename need not match.
+                # Preserve content evidence for the exact primary auxiliary too.
+                scene_path = str(Path(meta["auxiliary_path"]) / primary)
+                scene_evidence = {
+                    "path": scene_path,
+                    "fingerprint": fingerprint(scene_path),
+                }
         except (ValueError, OSError, RuntimeError):
             # Configuration capture can still succeed; selecting MAX will require
             # explicit human confirmation when historical scene evidence is absent.

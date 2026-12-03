@@ -2382,6 +2382,14 @@ body:has(.render-center) {
   .ef-preparation-row > button + button {
     grid-column: 2;
   }
+  .ef-preparation-row > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .ef-preparation-row > strong {
+    grid-column: 2;
+    grid-row: 1;
+  }
   .ef-preparation-footer {
     justify-content: flex-start;
   }

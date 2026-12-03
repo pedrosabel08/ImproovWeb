@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import ntpath
 import os
 import time
 import uuid
@@ -13,14 +12,29 @@ from concurrent.futures import ThreadPoolExecutor
 
 from classify_ef import delivery_dataset
 from deadline_ef_classifier import classify_image
-from deadline_snapshots import decode_snapshot
-from deadline_scene import nas_scene_path, assert_scene_access
+from deadline_scene import assert_scene_access
+from deadline_ef_identity import latest_max, verify_scene, approved_version_renders
 
 
-def context_hash(image, renders, attempts):
+def context_hash(image, renders, attempts, files=None):
     # Includes approval identity, never transient progress or timestamps.
+    if files is not None:
+        try:
+            source_renders = approved_version_renders(renders)
+        except ValueError:
+            pass  # Inconsistent contexts still need a stable, reviewable blocker.
+        else:
+            source_ids = {r["idrender_alta"] for r in source_renders}
+            renders = [
+                r
+                for r in renders
+                if r["idrender_alta"] in source_ids
+                or r.get("status_id") == image["status_id"]
+            ]
+            render_ids = {r["idrender_alta"] for r in renders}
+            attempts = [a for a in attempts if a["render_id"] in render_ids]
     identity = [
-        {"edge": 5000, "resolution_rule_version": 1},
+        {"edge": 5000, "resolution_rule_version": 3},
         image["imagem_id"],
         image["status_id"],
         image["imagem_nome"],
@@ -31,6 +45,8 @@ def context_hash(image, renders, attempts):
                 r["status"],
                 r.get("tentativa_aprovada_id"),
                 r.get("excluido_em"),
+                r.get("status_id"),
+                r.get("deadline_job_id"),
             )
             for r in renders
         ),
@@ -40,61 +56,33 @@ def context_hash(image, renders, attempts):
             if a.get("status") in {"APROVADA", "ENCERRADA", "CONCLUIDA_MANUALMENTE"}
         ),
     ]
+    if files is not None:
+        try:
+            latest = latest_max(files)
+            identity.append(
+                [
+                    latest.get(k)
+                    for k in (
+                        "id",
+                        "caminho",
+                        "nome_arquivo",
+                        "status",
+                        "criado_em",
+                        "tamanho",
+                    )
+                ]
+            )
+        except ValueError:
+            identity.append(None)
     return hashlib.sha256(
         json.dumps(identity, default=str, ensure_ascii=False).encode()
     ).hexdigest()
 
 
 def select_scene(content, files, *, check=assert_scene_access):
-    """Path alone cannot prove an old scene was not overwritten. Require archived hash."""
-    scene = content["plugin_info"].get("SceneFile") or content.get("metadata", {}).get(
-        "primary_scene", ""
-    )
-    if not scene:
-        raise ValueError(
-            "Aguardando seleção do MAX: snapshot sem SceneFile comprovado."
-        )
-    path = nas_scene_path(scene)
-    matches = []
-    for file in files:
-        try:
-            if ntpath.normcase(nas_scene_path(file["caminho"])) == ntpath.normcase(
-                path
-            ):
-                matches.append(file)
-        except ValueError:
-            continue
-    if len(matches) != 1:
-        raise ValueError(
-            "Aguardando seleção do MAX: arquivo registrado ausente ou ambíguo."
-        )
-    archived = [
-        a
-        for a in content.get("auxiliaries", [])
-        if a.get("name", "").casefold() == ntpath.basename(path).casefold()
-    ]
-    scene_evidence = content.get("scene_evidence") or {}
-    if scene_evidence.get("path") and ntpath.normcase(
-        nas_scene_path(scene_evidence["path"])
-    ) == ntpath.normcase(path):
-        archived = [scene_evidence.get("fingerprint") or {}]
-    if len(archived) != 1 or not archived[0].get("sha256"):
-        raise ValueError(
-            "Aguardando seleção do MAX: não há hash histórico que descarte sobrescrita da cena."
-        )
-    actual = check(path)
-    if (
-        actual["sha256"] != archived[0]["sha256"]
-        or actual["size"] != archived[0]["size"]
-    ):
-        raise ValueError(
-            "Aguardando seleção do MAX: a cena difere do arquivo preservado na aprovação."
-        )
-    return matches[0]["id"], {
-        "path": path,
-        "fingerprint": actual,
-        "snapshot_scene_sha256": archived[0]["sha256"],
-    }
+    """Use the latest valid final upload, then prove approval correspondence."""
+    latest = latest_max(files)
+    return latest["id"], verify_scene(content, latest, check=check)
 
 
 class Reader:
@@ -267,9 +255,11 @@ class AutomaticEF:
             return
         groups = {
             k: [r for r in data[k] if r["imagem_id"] == image["imagem_id"]]
-            for k in ("renders", "attempts", "snapshots", "requests")
+            for k in ("renders", "attempts", "snapshots", "requests", "files")
         }
-        identity = context_hash(image, groups["renders"], groups["attempts"])
+        identity = context_hash(
+            image, groups["renders"], groups["attempts"], groups["files"]
+        )
         # New approval/name/stage invalidates only unapproved preparations, never running jobs.
         stale = [
             r
@@ -302,39 +292,55 @@ class AutomaticEF:
             "SELECT * FROM render_ef_preparacoes WHERE imagem_id=%s AND contexto_sha256=%s",
             (image["imagem_id"], identity),
         )
+        history = reader.rows(
+            "SELECT * FROM render_ef_preparacoes WHERE imagem_id=%s ORDER BY id",
+            (image["imagem_id"],),
+        )
+        # An audit belongs to the image/approved attempt, never only to a transient hash.
+        audit = []
+        for preparation in history:
+            for entry in json.loads(preparation.get("auditoria_json") or "[]"):
+                if entry not in audit:
+                    audit.append(entry)
         if prior and not prior[0]["reprocessar"]:
             return
         result = classify_image(image, **groups)
-        if result["decision"] in {"RESOLUCAO_ATENDIDA", "RENDER_EXISTENTE"}:
-            # No production writes for dispensed images. Previous blocked contexts are hidden by API validity.
-            if prior and prior[0]["reprocessar"]:
-                with db.transaction() as c:
-                    c.execute(
-                        "UPDATE render_ef_preparacoes SET estado='DISPENSADO',reprocessar=0 WHERE id=%s",
-                        (prior[0]["id"],),
-                    )
+        self.worker.logger.info(
+            "EF automatic classification: %s",
+            json.dumps(
+                {
+                    "imagem_id": image["imagem_id"],
+                    "contexto_sha256": identity,
+                    "decision": result["decision"],
+                    "blocker_code": result.get("blocker_code"),
+                    "render_origem_id": result.get("render_origem_id"),
+                    "tentativa_id": result.get("tentativa_id"),
+                    "files_checked": result.get("files_checked"),
+                    "required_resolution": result.get("required_resolution"),
+                },
+                ensure_ascii=False,
+            ),
+        )
+        dispensed = result["decision"] in {"RESOLUCAO_ATENDIDA", "RENDER_EXISTENTE"}
+        # A new dispense is read-only. Existing blockers must be retired atomically,
+        # including when resolving approval changed the hash before this cycle.
+        if dispensed and not history:
             return
         result["technical_author"] = self.worker.settings.worker_id
-        status, request_id = "IMPEDIMENTO", None
+        status, request_id = "DISPENSADO" if dispensed else "IMPEDIMENTO", None
         scene, evidence = None, None
-        if result["decision"] == "NECESSITA_RENDER":
+        if result["decision"] == "NECESSITA_RENDER" or result.get("manual_max_allowed"):
             if owner is None:
                 result["reason"] = (
                     "Colaborador Flow ativo não localizado de maneira inequívoca."
                 )
             else:
-                snapshot = next(
-                    s for s in groups["snapshots"] if s["id"] == result["snapshot_id"]
-                )
-                files = reader.rows(
-                    "SELECT al.* FROM arquivo_log al JOIN funcao_imagem fi ON fi.idfuncao_imagem=al.funcao_imagem_id WHERE fi.imagem_id=%s AND LOWER(al.nome_arquivo) LIKE '%%.max' AND al.status IN ('concluido','atualizado','finalizado','historico')",
-                    (image["imagem_id"],),
-                )
-                try:
-                    scene, evidence = select_scene(decode_snapshot(snapshot), files)
-                except (ValueError, OSError, RuntimeError) as error:
-                    result["reason"] = str(error)
-                status = "EM_PREPARACAO" if scene else "AGUARDANDO_MAX"
+                if result.get("manual_max_allowed"):
+                    status = "AGUARDANDO_MAX"
+                else:
+                    files = [latest_max(groups["files"])]
+                    scene, evidence = files[0]["id"], result["scene_evidence"]
+                    status = "EM_PREPARACAO"
         with db.transaction() as c:
             c.execute(
                 "SELECT status_id FROM imagens_cliente_obra WHERE idimagens_cliente_obra=%s FOR UPDATE",
@@ -344,23 +350,46 @@ class AutomaticEF:
             if not current or current["status_id"] != image["status_id"]:
                 return
             c.execute(
-                "SELECT * FROM render_alta WHERE imagem_id=%s", (image["imagem_id"],)
+                "SELECT r.*,s.nome_status stage_name FROM render_alta r LEFT JOIN status_imagem s ON s.idstatus=r.status_id WHERE r.imagem_id=%s",
+                (image["imagem_id"],),
             )
             fresh_renders = list(c.fetchall())
             c.execute(
                 "SELECT * FROM render_tentativas WHERE imagem_id=%s",
                 (image["imagem_id"],),
             )
-            if context_hash(image, fresh_renders, list(c.fetchall())) != identity:
+            fresh_attempts = list(c.fetchall())
+            c.execute(
+                "SELECT al.*,fi.funcao_id FROM arquivo_log al JOIN funcao_imagem fi ON fi.idfuncao_imagem=al.funcao_imagem_id WHERE fi.imagem_id=%s",
+                (image["imagem_id"],),
+            )
+            if (
+                context_hash(image, fresh_renders, fresh_attempts, list(c.fetchall()))
+                != identity
+            ):
                 return
             c.execute(
                 "SELECT id FROM render_ef_solicitacoes WHERE imagem_id=%s AND operacao_ativa_imagem IS NOT NULL FOR UPDATE",
                 (image["imagem_id"],),
             )
-            if c.fetchone():
+            if c.fetchone() and not dispensed:
                 return
+            if result["decision"] == "RESOLUCAO_ATENDIDA":
+                # Retire obsolete unapproved preparations only. Never cancel a
+                # submitted/authorized Job or replay its submission intent.
+                c.execute(
+                    """UPDATE render_ef_solicitacoes SET status='CANCELADO',mensagem='Outputs aprovados já atendem à resolução EF; preparação dispensada.'
+                    WHERE imagem_id=%s AND preparacao_origem='AUTOMATICA' AND confirmado_em IS NULL
+                    AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL
+                    AND status IN ('AGUARDANDO_MAX','SNAPSHOT_PREPARAR','SNAPSHOT_AGUARDAR','SNAPSHOT_ARQUIVO','CONFIGURAR','CONFIGURER','PRONTO','ERRO','ATENCAO')""",
+                    (image["imagem_id"],),
+                )
             c.execute(
-                "UPDATE render_ef_preparacoes SET estado='INVALIDADO' WHERE imagem_id=%s AND contexto_sha256<>%s AND estado NOT IN ('CANCELADO','INVALIDADO')",
+                "UPDATE render_ef_preparacoes SET estado='INVALIDADO',reprocessar=0 WHERE imagem_id=%s AND contexto_sha256<>%s AND estado NOT IN ('CANCELADO','INVALIDADO')",
+                (image["imagem_id"], identity),
+            )
+            c.execute(
+                "UPDATE render_ef_preparacoes SET reprocessar=0 WHERE imagem_id=%s AND contexto_sha256<>%s AND reprocessar<>0",
                 (image["imagem_id"], identity),
             )
             # Only technical need creates a request; upstream blockers live solely in preparation registry.
@@ -407,4 +436,8 @@ class AutomaticEF:
                     result["reason"],
                     json.dumps(result, ensure_ascii=False),
                 ),
+            )
+            c.execute(
+                "UPDATE render_ef_preparacoes SET auditoria_json=%s WHERE imagem_id=%s AND contexto_sha256=%s",
+                (json.dumps(audit, ensure_ascii=False), image["imagem_id"], identity),
             )

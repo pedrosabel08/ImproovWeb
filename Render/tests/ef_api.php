@@ -5,6 +5,6 @@ $input=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR);
 $_SESSION=['logado'=>true,'idusuario'=>1,'idcolaborador'=>(int)($input['actor']??7),'nivel_acesso'=>2,'render_ef_csrf'=>'test-only-csrf'];
 $_SERVER['REQUEST_METHOD']='POST';
 $_POST=$input+['csrf'=>'test-only-csrf'];
-if (($input['endpoint']??'')==='preparations' && empty($input['action'])) {$_SERVER['REQUEST_METHOD']='GET';$_GET=$input;}
+if (($input['endpoint']??'')==='preparations' && (empty($input['action']) || $input['action']==='candidates')) {$_SERVER['REQUEST_METHOD']='GET';$_GET=$input;}
 if (($input['endpoint']??'')==='preparations') require __DIR__.'/../render_ef_preparations.php';
 else require __DIR__.'/../render_ef.php';

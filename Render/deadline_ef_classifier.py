@@ -11,6 +11,13 @@ from deadline_approval import select_approved_attempt
 from deadline_ef_rules import required_resolution, validate_output_identity
 from deadline_ef_files import check_outputs
 from deadline_snapshots import decode_snapshot, normalize
+from deadline_ef_identity import (
+    IdentityError,
+    latest_max,
+    current_renders,
+    approved_version_renders,
+    verify_scene,
+)
 
 EXISTING_STATES = {
     "VINCULADA",
@@ -23,7 +30,15 @@ TERMINAL_REQUESTS = {"CONCLUIDO", "CANCELADO", "ERRO"}
 
 
 def classify_image(
-    image, renders, attempts, snapshots, requests, *, file_check=check_outputs
+    image,
+    renders,
+    attempts,
+    snapshots,
+    requests,
+    *,
+    files=None,
+    file_check=check_outputs,
+    scene_check=None,
 ):
     """Pure decision apart from injected read-only output validation."""
     result = {
@@ -36,9 +51,7 @@ def classify_image(
     try:
         if str(image.get("nome_status", "")).strip().upper() != "EF":
             raise ValueError("A imagem não está mais em EF.")
-        approved = [
-            r for r in renders if r["status"] == "Aprovado" and not r.get("excluido_em")
-        ]
+        approved = approved_version_renders(renders)
         # EF completions may coexist with the approved source; explicit provenance wins.
         origin_ids = {
             r["render_origem_id"] for r in requests if r.get("origem_tentativa_id")
@@ -46,12 +59,40 @@ def classify_image(
         referenced = [r for r in approved if r["idrender_alta"] in origin_ids]
         if len(approved) != 1:
             if len(referenced) != 1:
-                raise ValueError(
-                    "Não há um único render aprovado de origem comprovada."
+                raise IdentityError(
+                    "AMBIGUIDADE_VERSAO_APROVADA",
+                    "Há múltiplos renders aprovados da mesma revisão; a origem exige conferência.",
                 )
             approved = referenced
         render = approved[0]
-        attempt = select_approved_attempt(render, attempts)
+        try:
+            attempt = select_approved_attempt(render, attempts)
+        except RuntimeError as error:
+            bound = [
+                a
+                for a in attempts
+                if a["render_id"] == render["idrender_alta"]
+                and a["imagem_id"] == render["imagem_id"]
+                and a.get("deadline_job_id")
+                and (
+                    a.get("status") == "APROVADA"
+                    or a.get("motivo_encerramento") == "APROVADA_NO_FLOW"
+                )
+                and (
+                    not render.get("deadline_job_id")
+                    or a["deadline_job_id"] == render["deadline_job_id"]
+                )
+            ]
+            code = (
+                "APROVACAO_INCONSISTENTE"
+                if render.get("tentativa_aprovada_id")
+                else (
+                    "AMBIGUIDADE_TENTATIVAS_APROVADAS"
+                    if len(bound) > 1
+                    else "TENTATIVA_APROVADA_NAO_LOCALIZADA"
+                )
+            )
+            raise IdentityError(code, str(error)) from error
         result.update(
             render_origem_id=render["idrender_alta"],
             tentativa_id=attempt["id"],
@@ -72,13 +113,23 @@ def classify_image(
             and s["imagem_id"] == image["imagem_id"]
         ]
         if len(rows) != 1:
-            raise ValueError("Snapshot da tentativa aprovada ausente ou ambíguo.")
+            raise IdentityError(
+                "SNAPSHOT_INDISPONIVEL",
+                "Snapshot da tentativa aprovada ausente ou ambíguo.",
+            )
         row = rows[0]
-        content = decode_snapshot(row)
+        result["snapshot_id"] = row["id"]
+        try:
+            content = decode_snapshot(row)
+        except Exception as error:
+            raise IdentityError("SNAPSHOT_INSUFICIENTE", str(error)) from error
         plugin = content["plugin_info"]
         values = normalize(content["job_info"], plugin, content["metadata"])
         if not values["RenderWidth"] or not values["RenderHeight"]:
-            raise ValueError("Resolução original não comprovada no snapshot.")
+            raise IdentityError(
+                "SNAPSHOT_INSUFICIENTE",
+                "Resolução original não comprovada no snapshot.",
+            )
         original = values["RenderWidth"], values["RenderHeight"]
         target = required_resolution(image["imagem_nome"], *original)
         result.update(
@@ -90,6 +141,74 @@ def classify_image(
             validate_output_identity(image, plugin.get("RenderOutput", ""))
         except ValueError as error:
             result["warnings"].append(str(error))
+
+        # Reusing approved outputs does not require reproducing their scene.
+        if original == target:
+            validate_output_identity(image, plugin.get("RenderOutput", ""))
+            try:
+                evidence = file_check(plugin, content["job_info"]["Frames"], original)
+            except Exception as error:
+                raise IdentityError("ARQUIVOS_RENDER_INVALIDOS", str(error)) from error
+            result.update(
+                decision="RESOLUCAO_ATENDIDA",
+                files=evidence,
+                files_checked=len(evidence),
+                scene_validation="NAO_NECESSARIA",
+                reason="Saída principal e elementos aprovados conferidos na resolução necessária. Reprodução da cena dispensada.",
+            )
+            return result
+
+        # A completed approved EF may satisfy the need even if its smaller source
+        # files or MAX are no longer available. Validate the final files directly.
+        completed = [
+            r
+            for r in requests
+            if r.get("origem_tentativa_id") == attempt["id"]
+            and r.get("snapshot_id") == row["id"]
+            and r.get("novo_job_id")
+            and r.get("render_ef_id")
+        ]
+        for request in completed:
+            ef_render = next(
+                (r for r in renders if r["idrender_alta"] == request["render_ef_id"]),
+                None,
+            )
+            if (
+                not ef_render
+                or ef_render.get("excluido_em")
+                or ef_render["status"] != "Aprovado"
+            ):
+                continue
+            # An approved render alone cannot prove which of its attempts produced
+            # the final files. Keep the same authoritative approval rules.
+            ef_attempt = select_approved_attempt(ef_render, attempts)
+            if ef_attempt["deadline_job_id"] != request["novo_job_id"]:
+                continue
+            plan = json.loads(request.get("plano_json") or "{}")
+            if (plan.get("width"), plan.get("height")) != target:
+                continue
+            ef_plugin = {
+                **plan.get("outputs", {}),
+                **{k: plugin[k] for k in ("Padding", "RemovePadding") if k in plugin},
+            }
+            validate_output_identity(image, ef_plugin.get("RenderOutput", ""))
+            try:
+                evidence = file_check(
+                    ef_plugin,
+                    plan.get("frames") or content["job_info"]["Frames"],
+                    target,
+                    required=plan.get("required_outputs"),
+                )
+            except Exception as error:
+                raise IdentityError("ARQUIVOS_RENDER_INVALIDOS", str(error)) from error
+            result.update(
+                decision="RESOLUCAO_ATENDIDA",
+                files=evidence,
+                files_checked=len(evidence),
+                scene_validation="NAO_NECESSARIA",
+                reason="Render EF aprovado, da mesma origem e com arquivos reais conferidos.",
+            )
+            return result
 
         active = [
             a
@@ -154,56 +273,12 @@ def classify_image(
         # New preparations may never inherit a foreign work/image name.
         validate_output_identity(image, plugin.get("RenderOutput", ""))
         # Check all original files at their recorded dimensions, not only snapshot settings.
-        evidence = file_check(plugin, content["job_info"]["Frames"], original)
+        try:
+            evidence = file_check(plugin, content["job_info"]["Frames"], original)
+        except Exception as error:
+            raise IdentityError("ARQUIVOS_RENDER_INVALIDOS", str(error)) from error
         result["files_checked"] = len(evidence)
         result["files"] = evidence
-        if original == target:
-            result.update(
-                decision="RESOLUCAO_ATENDIDA",
-                reason="Saída principal e elementos existentes conferidos na resolução necessária.",
-            )
-            return result
-
-        # A completed EF may already satisfy the need although its source is smaller.
-        completed = [
-            r
-            for r in requests
-            if r.get("origem_tentativa_id") == attempt["id"]
-            and r.get("snapshot_id") == row["id"]
-            and r.get("novo_job_id")
-            and r.get("render_ef_id")
-        ]
-        for request in completed:
-            ef_render = next(
-                (r for r in renders if r["idrender_alta"] == request["render_ef_id"]),
-                None,
-            )
-            if (
-                not ef_render
-                or ef_render.get("excluido_em")
-                or ef_render["status"] != "Aprovado"
-            ):
-                continue
-            plan = json.loads(request.get("plano_json") or "{}")
-            if (plan.get("width"), plan.get("height")) != target:
-                continue
-            ef_plugin = {
-                **plan.get("outputs", {}),
-                **{k: plugin[k] for k in ("Padding", "RemovePadding") if k in plugin},
-            }
-            validate_output_identity(image, ef_plugin.get("RenderOutput", ""))
-            result["files"] = file_check(
-                ef_plugin,
-                plan.get("frames") or content["job_info"]["Frames"],
-                target,
-                required=plan.get("required_outputs"),
-            )
-            result["files_checked"] = len(result["files"])
-            result.update(
-                decision="RESOLUCAO_ATENDIDA",
-                reason="Render EF aprovado, da mesma origem e com arquivos reais conferidos.",
-            )
-            return result
         unresolved = [
             r
             for r in renders
@@ -215,9 +290,29 @@ def classify_image(
             raise ValueError(
                 "Registro EF existente sem conclusão ou vínculo seguro. Revisar antes de solicitar outro render."
             )
+        # Only a new render requires an accessible, historically matching MAX.
+        if files is not None:
+            latest = latest_max(files)
+            result["latest_max"] = {
+                k: latest.get(k) for k in ("id", "nome_arquivo", "caminho", "funcao_id")
+            }
+            result["latest_max"]["criado_em"] = str(latest.get("criado_em") or "")
+            if render["idrender_alta"] not in {
+                r["idrender_alta"] for r in current_renders(renders, latest)
+            }:
+                raise IdentityError(
+                    "MAX_DIVERGENTE",
+                    "O último MAX não pertence à revisão aprovada identificada.",
+                )
+            result["approved_scene"] = plugin.get("SceneFile") or content.get(
+                "metadata", {}
+            ).get("primary_scene")
+            result["scene_evidence"] = verify_scene(content, latest, check=scene_check)
+            result["max_correspondence"] = "HASH_HISTORICO_CONFERIDO"
         if row["estado"] != "CAPTURADO":
-            raise ValueError(
-                "Snapshot incompleto; configuração indispensável requer revisão."
+            raise IdentityError(
+                "SNAPSHOT_INSUFICIENTE",
+                "Snapshot incompleto; configuração indispensável requer revisão.",
             )
         for key in ("Plugin", "Pool", "Group", "Priority", "Frames", "ChunkSize"):
             if content["job_info"].get(key) in (None, ""):
@@ -232,7 +327,21 @@ def classify_image(
             reason="Origem comprovada e arquivos existentes abaixo da resolução EF. Nenhuma preparação criada.",
         )
     except Exception as error:
-        result.update(decision="IMPEDIMENTO", reason=str(error))
+        code = getattr(error, "code", "CONFIGURACAO_INCONSISTENTE")
+        if isinstance(error, FileNotFoundError) or isinstance(
+            error.__cause__, FileNotFoundError
+        ):
+            code = "MAX_NAO_LOCALIZADO"
+        elif isinstance(error, PermissionError) or isinstance(
+            error.__cause__, PermissionError
+        ):
+            code = "MAX_INACESSIVEL"
+        result.update(
+            decision="IMPEDIMENTO",
+            reason=str(error),
+            blocker_code=code,
+            manual_max_allowed=getattr(error, "manual_scene_required", False),
+        )
     return result
 
 
@@ -244,6 +353,8 @@ def classify_delivery(dataset, *, file_check=check_outputs):
             key: [r for r in dataset[key] if r["imagem_id"] == image_id]
             for key in ("renders", "attempts", "snapshots", "requests")
         }
+        if "files" in dataset:
+            rows["files"] = [f for f in dataset["files"] if f["imagem_id"] == image_id]
         results.append(classify_image(image, **rows, file_check=file_check))
     return {
         "delivery": dataset["delivery"],

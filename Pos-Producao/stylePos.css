@@ -2566,6 +2566,7 @@ header button#openModalBtnRender:hover {
     overflow: visible;
   }
   #filtro #tabela-imagens {
+    flex: none;
     height: clamp(300px, 55dvh, 600px) !important;
   }
   #widget-prazos {

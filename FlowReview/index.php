@@ -101,7 +101,7 @@ $conn->close();
 
     include '../sidebar.php';
 
-?>
+    ?>
 
 
     <div class="main">
@@ -223,6 +223,10 @@ $conn->close();
                         <div class="fr-queue-toolbar-copy">
                             <strong>Fila de aprovação</strong>
                             <span id="fr-queue-count">Preparando aprovações…</span>
+                        </div>
+                        <div class="fr-view-switch" role="group" aria-label="Visualização das obras">
+                            <button type="button" data-fr-view="pending" aria-pressed="true">Pendências</button>
+                            <button type="button" data-fr-view="all" aria-pressed="false">Todas as obras</button>
                         </div>
                         <button type="button" id="fr-review-next-global" class="fr-queue-cta" disabled>
                             <canvas data-thinking-orb data-orb-state="working" data-orb-size="18" data-orb-speed="1" data-orb-theme="auto" aria-label="Atualizando fila" hidden></canvas>
@@ -565,14 +569,16 @@ $conn->close();
     <script>
         window.FR_ANGLE_CSRF = <?= json_encode($flowAngleCsrf) ?>;
         window.FR_KPI_CONFIG = <?php echo json_encode([
-                                'endpointScope' => 'management',
-                                'permissions' => $frKpiPermissions,
-                            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
+                                    'endpointScope' => 'management',
+                                    'permissions' => $frKpiPermissions,
+                                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
     </script>
 
 
     <script src="<?php echo asset_url('script.js'); ?>&fr_rt=<?php echo filemtime(__DIR__ . '/script.js'); ?>"></script>
-    <script>window.FlowMotion && window.FlowMotion.init();</script>
+    <script>
+        window.FlowMotion && window.FlowMotion.init();
+    </script>
     <script src="<?php echo asset_url('../script/sidebar.js'); ?>"></script>
 
     <script src="<?php echo asset_url('../script/controleSessao.js'); ?>&authReturn=1"></script>

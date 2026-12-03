@@ -8,6 +8,7 @@ require_once __DIR__ . '/pdf_approval_helpers.php';
 require_once __DIR__ . '/../helpers/flow_review_eligibility_helper.php';
 require_once __DIR__ . '/../helpers/unidade_trabalho_helper.php';
 require_once __DIR__ . '/../helpers/flow_review_prioridade_helper.php';
+require_once __DIR__ . '/../helpers/flow_review_pending_helper.php';
 
 // Verifique se o usuário está autenticado
 if (!isset($_SESSION['logado']) || $_SESSION['logado'] !== true) {
@@ -485,7 +486,7 @@ try {
     // by checking if the corresponding primary (Caderno=1, Modelagem=2) is "Finalizado"
     // for the same imagem_id and colaborador_id, and the pair is not explicitly separated.
     $pairMap = [
-      8 => ['primary_id' => 1, 'primary_nome' => 'Caderno', 'par_tipo' => 'caderno_filtro']
+        8 => ['primary_id' => 1, 'primary_nome' => 'Caderno', 'par_tipo' => 'caderno_filtro']
     ];
 
     $imagemIdsSec = [];
@@ -792,8 +793,8 @@ try {
             $isAnimacaoTask = (($t['tipo_tarefa'] ?? 'imagem') === 'animacao');
             $t['sla_limite_horas'] = $slaLimites[$funcaoId] ?? null;
             $t['sla_inicio']       = ($t['status'] === 'Em aprovação')
-              ? ($isAnimacaoTask ? ($slaIniciosAnimacao[$fimId] ?? null) : ($slaIniciosImagem[$fimId] ?? null))
-              : null;
+                ? ($isAnimacaoTask ? ($slaIniciosAnimacao[$fimId] ?? null) : ($slaIniciosImagem[$fimId] ?? null))
+                : null;
         }
         unset($t);
     }
@@ -803,6 +804,7 @@ try {
     // A ordem visual atual permanece a mesma; a fila recomendada é calculável
     // pelo helper, mas não é aplicada neste endpoint.
     flow_review_prioridade_enriquecer($conn, $tarefas);
+    flow_review_pending_enrich($conn, $tarefas);
 
     // Retornar os resultados no formato JSON
     $serverNow = (new DateTime('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');

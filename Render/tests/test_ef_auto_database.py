@@ -61,6 +61,8 @@ class AutomaticDatabaseTests(unittest.TestCase):
         content=fixture();content.update(attempt_id=attempt['id'],job_id=attempt['deadline_job_id']);content['auxiliaries']=[]
         content['plugin_info']={k:v.replace('QA_TEST','QA10') if isinstance(v,str) else v for k,v in content['plugin_info'].items()}
         content['plugin_info'].update(RenderWidth='1920',RenderHeight='1080')
+        content['plugin_info']['SceneFile'] = r'Z:\2026\QA10\scene.max'
+        content['scene_evidence'] = {'path': content['plugin_info']['SceneFile'], 'fingerprint': {'size':100,'sha256':'1'*64}}
         db=self.inspection_db();db.close=lambda:None
         SnapshotStore(db).commit(attempt,{'content':content,'sha256':digest(content),'normalized':normalize(content['job_info'],content['plugin_info'],content['metadata']),'origin':'DEADLINE_ATIVO','state':'CAPTURADO'})
         self.worker=SimpleNamespace(database=db,settings=SimpleNamespace(worker_id='test-auto'),logger=Mock(),client=Mock(),business=Mock())
@@ -71,9 +73,10 @@ class AutomaticDatabaseTests(unittest.TestCase):
         with patch('deadline_ef_automatic.classify_image', wraps=__import__('deadline_ef_classifier').classify_image) as classifier, patch('deadline_ef_classifier.check_outputs'):
             # Explicitly inject only NAS output validation. All DB decisions remain real.
             from deadline_ef_classifier import classify_image
-            classifier.side_effect=lambda image,**kw:classify_image(image,**kw,file_check=lambda *a,**k:[])
+            classifier.side_effect=lambda image,**kw:classify_image(image,**kw,file_check=lambda *a,**k:[],scene_check=lambda *a:{'size':100,'sha256':'1'*64,'mtime_ns':1})
             with patch('deadline_ef_automatic.select_scene',return_value=(101,{'path':r'\\192.168.0.250\clientes\2026\QA10\scene.max','fingerprint':{'size':100,'sha256':'1'*64,'mtime_ns':1}})) as scene:
-                if not selected:scene.side_effect=ValueError('Aguardando seleção do MAX: hash histórico ausente.')
+                if not selected:
+                    classifier.side_effect=lambda image,**kw:{'decision':'IMPEDIMENTO','manual_max_allowed':True,'reason':'Aguardando seleção manual do MAX','snapshot_id':self.reader.rows('SELECT id FROM render_job_snapshots')[0]['id'],'render_origem_id':10,'tentativa_id':self.reader.rows('SELECT id FROM render_tentativas WHERE render_id=10')[0]['id'],'deadline_job_id':'d'*24}
                 self.automatic.analyze(self.worker.database,self.reader,{'entrega_id':395,'item_id':1},38)
 
     def test_positive_preparation_queue_and_authorization_audit(self):
@@ -140,7 +143,7 @@ class AutomaticDatabaseTests(unittest.TestCase):
         self.assertEqual(self.reader.rows('SELECT status FROM render_ef_solicitacoes WHERE id=%s',(req['id'],))[0]['status'],'CANCELADO')
 
     def test_cycle_detects_delivery_and_restart_is_idempotent(self):
-        with patch('deadline_db.Database',return_value=self.worker.database),patch.object(self.automatic,'analyze',wraps=self.automatic.analyze) as analyze,patch('deadline_ef_automatic.select_scene',side_effect=ValueError('Aguardando seleção do MAX')),patch('deadline_ef_automatic.classify_image',return_value={'decision':'NECESSITA_RENDER','reason':'need','snapshot_id':self.reader.rows('SELECT id FROM render_job_snapshots')[0]['id'],'render_origem_id':10,'deadline_job_id':'d'*24,'tentativa_id':self.reader.rows('SELECT id FROM render_tentativas WHERE render_id=10')[0]['id']}):
+        with patch('deadline_db.Database',return_value=self.worker.database),patch.object(self.automatic,'analyze',wraps=self.automatic.analyze) as analyze,patch('deadline_ef_automatic.classify_image',return_value={'decision':'IMPEDIMENTO','manual_max_allowed':True,'reason':'snapshot sem hash','snapshot_id':self.reader.rows('SELECT id FROM render_job_snapshots')[0]['id'],'render_origem_id':10,'deadline_job_id':'d'*24,'tentativa_id':self.reader.rows('SELECT id FROM render_tentativas WHERE render_id=10')[0]['id']}):
             self.automatic.cycle();self.assertEqual(analyze.call_count,1)
             restarted=AutomaticEF(self.worker);restarted.cycle()
         self.assertEqual(len(self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10')),1)
@@ -170,6 +173,71 @@ class AutomaticDatabaseTests(unittest.TestCase):
         self.assertEqual(self.reader.rows('SELECT * FROM render_ef_preparacoes'),[])
         self.assertEqual(self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10'),[])
         self.assertEqual(self.reader.rows('SELECT * FROM render_alta'),before)
+
+    def high_snapshot(self):
+        snapshot=self.reader.rows('SELECT * FROM render_job_snapshots')[0]
+        content=json.loads(snapshot['conteudo_json'])
+        content['plugin_info'].update(RenderWidth='5000',RenderHeight='2813')
+        content.pop('scene_evidence',None)
+        with self.db.cursor() as c:
+            c.execute('UPDATE render_job_snapshots SET conteudo_json=%s,conteudo_sha256=%s WHERE id=%s',
+                      (json.dumps(content),digest(content),snapshot['id']))
+
+    def test_high_real_classifier_has_zero_business_writes_and_logs_result(self):
+        self.high_snapshot()
+        tables=('render_alta','render_tentativas','render_ef_solicitacoes','imagens_cliente_obra','funcao_imagem')
+        before={t:self.reader.rows('SELECT * FROM '+t) for t in tables}
+        with patch('deadline_ef_classifier.verify_scene',side_effect=AssertionError('MAX must not be read')) as scene:
+            self.analyze();self.analyze()
+        scene.assert_not_called()
+        self.assertEqual({t:self.reader.rows('SELECT * FROM '+t) for t in tables},before)
+        self.assertEqual(self.reader.rows('SELECT * FROM render_ef_preparacoes'),[])
+        self.worker.logger.info.assert_called()
+        self.worker.client.run.assert_not_called()
+
+    def test_reprocessing_high_closes_old_blocker_and_request_without_duplicates(self):
+        self.analyze(selected=False)
+        preparation=self.reader.rows('SELECT * FROM render_ef_preparacoes')[0]
+        request=self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10')[0]
+        audit=[{'actor':7,'attempt_id':request['origem_tentativa_id'],'evidence':'Resolução manual anterior preservada.'}]
+        with self.db.cursor() as c:
+            c.execute("UPDATE render_ef_preparacoes SET auditoria_json=%s,reprocessar=1 WHERE id=%s",(json.dumps(audit),preparation['id']))
+        self.high_snapshot()
+        tables=('render_alta','render_tentativas','imagens_cliente_obra','funcao_imagem')
+        before={t:self.reader.rows('SELECT * FROM '+t) for t in tables}
+        with patch('deadline_ef_classifier.verify_scene',side_effect=AssertionError('MAX must not be read')) as scene:
+            self.analyze();self.analyze()
+        scene.assert_not_called()
+        rows=self.reader.rows('SELECT * FROM render_ef_preparacoes')
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['estado'],'DISPENSADO')
+        self.assertFalse(rows[0]['reprocessar'])
+        self.assertEqual(json.loads(rows[0]['auditoria_json']),audit)
+        requests=self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10')
+        self.assertEqual(len(requests),1)
+        self.assertEqual(requests[0]['status'],'CANCELADO')
+        self.assertFalse(requests[0]['novo_job_id'])
+        self.assertEqual({t:self.reader.rows('SELECT * FROM '+t) for t in tables},before)
+        self.assertEqual(self.api({'endpoint':'preparations'})['items'],[])
+        self.worker.client.run.assert_not_called()
+
+    def test_dispense_does_not_cancel_authorized_submitted_or_uncertain_request(self):
+        self.analyze()
+        request=self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10')[0]
+        self.high_snapshot()
+        for protection in ('confirmado_em','submissao_iniciada_em','novo_job_id'):
+            with self.subTest(protection=protection):
+                with self.db.cursor() as c:
+                    c.execute("UPDATE render_ef_solicitacoes SET status='PRONTO',confirmado_em=NULL,submissao_iniciada_em=NULL,novo_job_id=NULL WHERE id=%s",(request['id'],))
+                    if protection=='novo_job_id': c.execute('UPDATE render_ef_solicitacoes SET novo_job_id=%s WHERE id=%s',('e'*24,request['id']))
+                    elif protection=='confirmado_em': c.execute('UPDATE render_ef_solicitacoes SET confirmado_em=NOW() WHERE id=%s',(request['id'],))
+                    else: c.execute('UPDATE render_ef_solicitacoes SET submissao_iniciada_em=NOW() WHERE id=%s',(request['id'],))
+                    c.execute('UPDATE render_ef_preparacoes SET reprocessar=1 WHERE imagem_id=10')
+                before=self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE id=%s',(request['id'],))[0]
+                self.analyze()
+                self.assertEqual(self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE id=%s',(request['id'],))[0],before)
+                self.assertEqual(len(self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10')),1)
+                self.worker.client.run.assert_not_called()
 
     def test_manual_and_automatic_preparation_share_image_reservation(self):
         import uuid
@@ -222,6 +290,12 @@ class AutomaticDatabaseTests(unittest.TestCase):
         self.assertEqual(listed['items'][0]['estado'],'IMPEDIMENTO')
 
     def test_ambiguous_attempt_resolution_is_explicit_and_audited(self):
+        self.resolution_reprocessing(high=False)
+
+    def test_resolved_high_resolution_retires_blocker_across_context_hash(self):
+        self.resolution_reprocessing(high=True)
+
+    def resolution_reprocessing(self, high):
         with self.db.cursor() as c:
             c.execute('ALTER TABLE render_alta ADD tentativa_aprovada_id BIGINT UNSIGNED NULL')
             c.execute("INSERT INTO cargo VALUES (1,'Gerente')");c.execute('INSERT INTO usuario_cargo VALUES (1,1)')
@@ -235,7 +309,39 @@ class AutomaticDatabaseTests(unittest.TestCase):
             self.assertEqual(self.reader.rows('SELECT tentativa_aprovada_id FROM render_alta WHERE idrender_alta=10')[0]['tentativa_aprovada_id'],attempt)
             audit=self.reader.rows('SELECT auditoria_json FROM render_ef_preparacoes WHERE id=%s',(blocked['id'],))[0]['auditoria_json']
             self.assertEqual(json.loads(audit)[0]['actor'],7)
+            candidates=self.api({'endpoint':'preparations','action':'candidates','id':blocked['id']})
+            self.assertEqual(candidates['status'],'sucesso',candidates)
+            self.assertEqual([int(c['id']) for c in candidates['items']],[attempt])
             self.assertEqual(self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10'),[])
+            if high:
+                snapshot=self.reader.rows('SELECT * FROM render_job_snapshots')[0]
+                content=json.loads(snapshot['conteudo_json']);content['plugin_info'].update(RenderWidth='5000',RenderHeight='2813')
+                content.pop('scene_evidence',None)
+                with self.db.cursor() as c:
+                    c.execute('UPDATE render_job_snapshots SET conteudo_json=%s,conteudo_sha256=%s WHERE id=%s',(json.dumps(content),digest(content),snapshot['id']))
+            self.analyze()
+            preparations=self.reader.rows('SELECT * FROM render_ef_preparacoes ORDER BY id')
+            self.assertEqual(len(preparations),2)
+            self.assertNotEqual(preparations[0]['contexto_sha256'],preparations[1]['contexto_sha256'])
+            self.assertEqual(preparations[0]['estado'],'INVALIDADO')
+            self.assertTrue(all(not p['reprocessar'] for p in preparations))
+            self.assertEqual(json.loads(preparations[1]['auditoria_json']),json.loads(audit))
+            self.assertEqual(preparations[1]['estado'],'DISPENSADO' if high else 'EM_PREPARACAO')
+            self.analyze()
+            self.assertEqual(len(self.reader.rows('SELECT * FROM render_ef_preparacoes')),2)
+            self.assertEqual(len(self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10')),0 if high else 1)
+            visible=self.api({'endpoint':'preparations'})['items']
+            self.assertEqual(len(visible),0 if high else 1)
+            if not high:
+                request=self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10')[0]
+                # Explicit reprocessing keeps the approved pointer/audit and never
+                # creates two active requests, even when replacing a prepared plan.
+                with self.db.cursor() as c:c.execute("UPDATE render_ef_solicitacoes SET status='PRONTO' WHERE id=%s",(request['id'],))
+                response=self.api({'endpoint':'preparations','action':'reprocess','id':preparations[1]['id']})
+                self.assertEqual(response['status'],'sucesso',response)
+                self.analyze();self.analyze()
+                self.assertEqual(len(self.reader.rows('SELECT * FROM render_ef_solicitacoes WHERE imagem_id=10 AND operacao_ativa_imagem IS NOT NULL')),1)
+                self.assertEqual(self.reader.rows('SELECT tentativa_aprovada_id FROM render_alta WHERE idrender_alta=10')[0]['tentativa_aprovada_id'],attempt)
         finally:
             with self.db.cursor() as c:
                 c.execute('ALTER TABLE render_alta DROP COLUMN tentativa_aprovada_id')

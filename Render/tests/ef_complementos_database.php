@@ -21,10 +21,12 @@ try {
         'CREATE TABLE alteracoes (funcao_id INT,status_id INT)',
         'CREATE TABLE colaborador (idcolaborador INT PRIMARY KEY,nome_colaborador VARCHAR(50),ativo INT)',
         'CREATE TABLE render_ef_eventos (solicitacao_id BIGINT,etapa VARCHAR(50),status VARCHAR(30),mensagem TEXT)',
-        'CREATE TABLE render_ef_solicitacoes (id BIGINT PRIMARY KEY,render_origem_id INT,origem_tentativa_id INT,render_ef_id INT,novo_job_id VARCHAR(24),status VARCHAR(30))',
-        'CREATE TABLE render_alta (idrender_alta INT PRIMARY KEY,imagem_id INT,status_id INT,deadline_job_id VARCHAR(24),status VARCHAR(50),excluido_em DATETIME,tentativa_aprovada_id INT)',
+        'CREATE TABLE render_ef_solicitacoes (id BIGINT PRIMARY KEY,render_origem_id INT,origem_tentativa_id INT,render_ef_id INT,novo_job_id VARCHAR(24),status VARCHAR(30),criado_em DATETIME DEFAULT CURRENT_TIMESTAMP)',
+        'CREATE TABLE render_alta (idrender_alta INT PRIMARY KEY,imagem_id INT,status_id INT,deadline_job_id VARCHAR(24),status VARCHAR(50),excluido_em DATETIME,tentativa_aprovada_id INT,submitted DATETIME DEFAULT CURRENT_TIMESTAMP)',
         'CREATE TABLE render_tentativas (id INT PRIMARY KEY,render_id INT,imagem_id INT,status VARCHAR(50),motivo_encerramento VARCHAR(50))',
-        'CREATE TABLE alteracao_aprovacao_interna (id INT PRIMARY KEY,imagem_id INT,status_id INT)',
+        'CREATE TABLE entregas_itens (id INT PRIMARY KEY,imagem_id INT)',
+        'CREATE TABLE historico_aprovacoes_imagens (id INT PRIMARY KEY,funcao_imagem_id INT)',
+        'CREATE TABLE imagem_decisoes (id INT PRIMARY KEY,entrega_item_id INT,historico_imagem_id INT,decisao VARCHAR(30),created_at DATETIME)',
         'CREATE TABLE historico_aprovacoes (id INT PRIMARY KEY,funcao_imagem_id INT,status_novo VARCHAR(50),responsavel INT,observacoes TEXT)',
         'CREATE TABLE render_tentativa_eventos (tentativa_id INT,tipo VARCHAR(50),chave VARCHAR(80),dados_json TEXT,UNIQUE(tentativa_id,tipo,chave))',
         'CREATE TABLE arquivo_log (id INT AUTO_INCREMENT PRIMARY KEY,funcao_imagem_id INT,tipo_tarefa VARCHAR(20),funcao_animacao_id INT,caminho TEXT,nome_arquivo VARCHAR(255),tamanho BIGINT,tipo VARCHAR(20),colaborador_id INT,status VARCHAR(30))',
@@ -40,6 +42,8 @@ try {
     $conn->query("INSERT INTO render_alta VALUES (1,1,3,'aaaaaaaaaaaaaaaaaaaaaaaa','Aprovado',NULL,101),(2,1,6,'bbbbbbbbbbbbbbbbbbbbbbbb','Em aprovação',NULL,NULL)");
     $conn->query("INSERT INTO render_tentativas VALUES (101,1,1,'APROVADA',NULL),(102,2,1,'EM_APROVACAO',NULL)");
     $conn->query("INSERT INTO render_ef_solicitacoes VALUES (1,1,101,2,'bbbbbbbbbbbbbbbbbbbbbbbb','CONCLUIDO')");
+    $conn->query('INSERT INTO entregas_itens VALUES (1,1)');
+    $conn->query('INSERT INTO historico_aprovacoes_imagens VALUES (1,10)');
     $fp=['size'=>3,'sha256'=>hash('sha256','max')];
     $payload=['render_id'=>2,'imagem_id'=>1,'status_id'=>6,'job_id'=>str_repeat('b',24),'automatic'=>true,'owner'=>38,'actor'=>7,'source'=>'\\\\192.168.0.250\\clientes\\2026\\QA\\03.Models\\01.QA_Fachada\\Final\\R01\\scene.max','fingerprint'=>$fp];
     flow_ef_sql($conn,'INSERT INTO render_ef_complementos (solicitacao_id,payload_json) VALUES (1,?)',[json_encode($payload)]);
@@ -57,8 +61,17 @@ try {
     $conn->query("UPDATE funcao_imagem SET status='Não iniciado' WHERE idfuncao_imagem=10"); flow_ef_assign($conn,1,$payload);
     $conn->query("UPDATE colaborador SET ativo=0"); blocked(fn()=>flow_ef_assign($conn,1,$payload),'inactive Flow blocks independent assignment'); $conn->query('UPDATE colaborador SET ativo=1');
     blocked(fn()=>render_ef_technical_context($conn,2),'no customer approval is never presumed');
-    $conn->query('INSERT INTO alteracao_aprovacao_interna VALUES (1,1,3)');
-    verify(render_ef_technical_context($conn,2),'integrated EF technical approval with proven previous approval');
+    $conn->query("INSERT INTO imagem_decisoes VALUES (1,1,1,'ajuste',DATE_SUB(NOW(),INTERVAL 1 MINUTE))");
+    blocked(fn()=>render_ef_technical_context($conn,2),'external adjustment decision is not customer approval');
+    $conn->query("UPDATE imagem_decisoes SET decisao='aprovado',created_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=1");
+    verify(render_ef_technical_context($conn,2),'external client approval authorizes technical EF without internal Alteracao ledger');
+    $conn->query("UPDATE imagem_decisoes SET created_at=DATE_ADD(NOW(),INTERVAL 1 MINUTE) WHERE id=1");
+    blocked(fn()=>render_ef_technical_context($conn,2),'client approval recorded after EF submission does not authorize approval');
+    $conn->query("UPDATE imagem_decisoes SET created_at=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=1");
+    $conn->query('INSERT INTO funcao_imagem VALUES (12,2,6,7,\'Não iniciado\',1,NULL,0)');
+    $conn->query('UPDATE historico_aprovacoes_imagens SET funcao_imagem_id=12 WHERE id=1');
+    blocked(fn()=>render_ef_technical_context($conn,2),'external approval history from another image does not authorize approval');
+    $conn->query('UPDATE historico_aprovacoes_imagens SET funcao_imagem_id=10 WHERE id=1');
     $conn->query('UPDATE render_ef_solicitacoes SET origem_tentativa_id=999'); blocked(fn()=>render_ef_technical_context($conn,2),'different approved attempt blocks technical approval');
     $conn->query('UPDATE render_ef_solicitacoes SET origem_tentativa_id=101');
     $conn->query('DELETE FROM render_ef_solicitacoes'); verify(render_ef_technical_context($conn,2),'manual EF has same policy');
@@ -69,7 +82,7 @@ try {
     verify($conn->query('SELECT COUNT(*) FROM render_tentativa_eventos')->fetch_row()[0]==1,'technical approval audit idempotent');
     $event=json_decode($conn->query('SELECT dados_json FROM render_tentativa_eventos')->fetch_row()[0],true);
     verify($event['colaborador_id']===7 && $event['observacao']===FLOW_EF_TECHNICAL_NOTE,'technical actor and standard observation recorded');
-    verify($conn->query('SELECT COUNT(*) FROM alteracao_aprovacao_interna')->fetch_row()[0]==1,'no fictitious customer approval');
+    verify($conn->query('SELECT COUNT(*) FROM imagem_decisoes')->fetch_row()[0]==1,'technical approval creates no customer decision');
     $sftpCfg=['host'=>'fixture.invalid','port'=>2222,'user'=>'test','pass'=>'test']; $baseDir=__DIR__.'/../../.tmp_ef_storage_tests'; $redis=null;
     $fake=new class {function login($u,$p){return true;}};
     $copy=fn()=> 'UPLOAD_VPS';

@@ -97,6 +97,7 @@
       ["Imagem", context.imagem_nome],
       ["Aprovação", context.status],
       ["Etapa", context.etapa_atual],
+      ["Último MAX válido no Flow", data.latest_max?.nome_arquivo],
     ]);
     const editableAutomatic =
       request?.preparacao_origem === "AUTOMATICA" &&
@@ -116,10 +117,25 @@
       (data.files || []).forEach((file) => {
         const item = document.createElement("option");
         item.value = file.id;
-        item.textContent = `${file.nome_arquivo} · ${file.criado_em} · ${file.status}`;
+        item.textContent = `${file.nome_arquivo} · ${file.criado_em} · ${file.status}${String(file.id) === String(data.latest_max?.id) ? " · Último MAX válido" : ""}`;
         select.append(item);
       });
       if (editableAutomatic) select.value = request.arquivo_log_id || "";
+    }
+    byId("efHistoricalFileToggle")?.remove();
+    if (
+      editableAutomatic &&
+      (data.historical_files || []).length > (data.files || []).length
+    ) {
+      const history = document.createElement("button");
+      history.id = "efHistoricalFileToggle";
+      history.type = "button";
+      history.textContent = "Consultar arquivos históricos";
+      history.addEventListener("click", () => {
+        data.files = data.historical_files;
+        show(data);
+      });
+      byId("renderEfSource").append(history);
     }
     sourceChange();
     byId("renderEfConfiguration").hidden = request?.status !== "CONFIGURAR";

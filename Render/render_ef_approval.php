@@ -5,7 +5,7 @@ const FLOW_EF_TECHNICAL_NOTE = 'Aprovação técnica do render em alta resoluç�
 /** Read-only policy; never creates a customer approval. */
 function render_ef_technical_context(mysqli $conn, int $renderId): bool
 {
-    $s = $conn->prepare('SELECT r.imagem_id,s.nome_status FROM render_alta r JOIN status_imagem s ON s.idstatus=r.status_id WHERE r.idrender_alta=?');
+    $s = $conn->prepare('SELECT r.imagem_id,r.submitted,s.nome_status FROM render_alta r JOIN status_imagem s ON s.idstatus=r.status_id WHERE r.idrender_alta=?');
     $s->bind_param('i', $renderId);
     $s->execute();
     $r = $s->get_result()->fetch_assoc();
@@ -13,7 +13,7 @@ function render_ef_technical_context(mysqli $conn, int $renderId): bool
     if (!$r || strtoupper(trim($r['nome_status'])) !== 'EF') {
         return false;
     }
-    $s = $conn->prepare('SELECT render_origem_id,origem_tentativa_id FROM render_ef_solicitacoes WHERE render_ef_id=?');
+    $s = $conn->prepare('SELECT render_origem_id,origem_tentativa_id,criado_em FROM render_ef_solicitacoes WHERE render_ef_id=?');
     $s->bind_param('i', $renderId);
     $s->execute();
     $requests = $s->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -26,7 +26,6 @@ function render_ef_technical_context(mysqli $conn, int $renderId): bool
     $s = $conn->prepare("SELECT DISTINCT old.idrender_alta
         FROM render_alta old
         JOIN status_imagem st ON st.idstatus=old.status_id
-        JOIN alteracao_aprovacao_interna a ON a.imagem_id=old.imagem_id AND a.status_id=old.status_id
         WHERE old.imagem_id=? AND old.idrender_alta<>? AND old.status='Aprovado'
           AND old.excluido_em IS NULL AND UPPER(TRIM(st.nome_status))<>'EF'
           AND (? IS NULL OR old.idrender_alta=?)
@@ -42,6 +41,29 @@ function render_ef_technical_context(mysqli $conn, int $renderId): bool
     $s->close();
     if (count($rows) !== 1) {
         throw new RuntimeException('Aprovação técnica EF impedida: aprovação anterior válida da imagem ausente ou ambígua.');
+    }
+
+    // Client decisions live on the external review item/version. The internal
+    // Alteração approval ledger is a different workflow and is not universal.
+    $approvalCutoff = $requests[0]['criado_em'] ?? $r['submitted'];
+    if (empty($approvalCutoff)) {
+        throw new RuntimeException('Aprovação técnica EF impedida: não foi possível verificar quando o render EF foi submetido.');
+    }
+    $s = $conn->prepare("SELECT d.id
+        FROM imagem_decisoes d
+        JOIN entregas_itens ei ON ei.id=d.entrega_item_id
+        JOIN historico_aprovacoes_imagens hi ON hi.id=d.historico_imagem_id
+        JOIN funcao_imagem fi ON fi.idfuncao_imagem=hi.funcao_imagem_id AND fi.imagem_id=ei.imagem_id
+        WHERE ei.imagem_id=?
+          AND d.decisao IN ('aprovado','aprovado_com_ajustes')
+          AND d.created_at<=?
+        ORDER BY d.created_at DESC, d.id DESC LIMIT 1");
+    $s->bind_param('is', $r['imagem_id'], $approvalCutoff);
+    $s->execute();
+    $clientApproval = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$clientApproval) {
+        throw new RuntimeException('Aprovação técnica EF impedida: aprovação anterior do cliente não comprovada no Flow Review Externo.');
     }
     return true;
 }

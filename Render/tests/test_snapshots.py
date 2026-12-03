@@ -89,6 +89,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_capture_complete_job_plugin_and_raw_data(self):
         with tempfile.TemporaryDirectory() as temp:
+            primary=Path(temp)/'original.max';primary.write_bytes(b'approved primary fixture')
             client=self.export_client(temp)
             result=export_snapshot(client,{'id':1,'imagem_id':10,'deadline_job_id':'a'*24})
             self.assertEqual(result['state'],'CAPTURADO')
@@ -96,6 +97,7 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(result['content']['recovered_fields']['ChunkSize'],'GetJob/GetDeletedJob')
             self.assertEqual(result['content']['plugin_info']['Camera'],'Camera_aprovada')
             self.assertTrue(result['content']['job_file_base64'])
+            self.assertEqual(result['content']['scene_evidence']['fingerprint']['sha256'],fingerprint(str(primary))['sha256'])
             self.assertEqual(client.run.call_args.args[0][0],'-ExecuteScriptNoGui')
 
     def test_preserve_auxiliaries_with_hash_and_reject_missing(self):

@@ -36,14 +36,14 @@ class AutomaticTests(unittest.TestCase):
     def scene(self):
         content=fixture();content['plugin_info']['SceneFile']=r'Z:\2026\QA_TEST\final.max'
         content['auxiliaries']=[{'name':'final.max','sha256':'1'*64,'size':100}]
-        return content,[{'id':101,'caminho':content['plugin_info']['SceneFile']}]
+        return content,[{'id':101,'caminho':content['plugin_info']['SceneFile'], 'nome_arquivo':'final.max', 'tipo':'IMG', 'funcao_id':4, 'status':'concluido'}]
 
     def test_automatic_scene_requires_historical_hash_and_exact_path(self):
         content,files=self.scene();check=Mock(return_value={'sha256':'1'*64,'size':100,'mtime_ns':1})
         selected,evidence=select_scene(content,files,check=check)
         self.assertEqual(selected,101);self.assertEqual(evidence['snapshot_scene_sha256'],'1'*64)
-        for bad in [[],files*2]:
-            with self.assertRaisesRegex(ValueError,'ausente ou ambíguo'):select_scene(content,bad,check=check)
+        self.assertEqual(select_scene(content,files*2,check=check)[0],101)
+        with self.assertRaisesRegex(ValueError,'não localizado'):select_scene(content,[],check=check)
         content['auxiliaries']=[]
         with self.assertRaisesRegex(ValueError,'hash histórico'):select_scene(content,files,check=check)
 

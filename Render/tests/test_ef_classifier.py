@@ -112,12 +112,12 @@ class ClassifierTests(unittest.TestCase):
         for status, job, started in [('PRONTO',None,None),('ERRO',None,'2026-12-02')]:
             data=fixtures();data[4].append({'id':20,'render_origem_id':10,'origem_tentativa_id':1,'snapshot_id':1,
                 'status':status,'novo_job_id':job,'submissao_iniciada_em':started,'plano_json':json.dumps({'width':5000,'height':2813})})
-            self.assertEqual(self.classify(data)['decision'],'RENDER_EXISTENTE')
+            self.assertEqual(self.classify(data)['decision'],'RESOLUCAO_ATENDIDA')
 
     def test_pending_snapshot_request_is_already_an_existing_preparation(self):
         data=fixtures();data[4].append({'id':20,'render_origem_id':10,'origem_tentativa_id':1,
             'snapshot_id':None,'origem_job_id':'a'*24,'status':'SNAPSHOT_PREPARAR','novo_job_id':None})
-        self.assertEqual(self.classify(data)['decision'],'RENDER_EXISTENTE')
+        self.assertEqual(self.classify(data)['decision'],'RESOLUCAO_ATENDIDA')
 
     def test_corrupt_snapshot_does_not_use_normalized_json(self):
         data=fixtures();data[3][0]['conteudo_sha256']='0'*64

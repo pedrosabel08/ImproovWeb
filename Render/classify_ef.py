@@ -77,6 +77,22 @@ def delivery_dataset(reader, delivery_id):
             if ids
             else []
         )
+    stages = {
+        s["idstatus"]: s["nome_status"]
+        for s in reader.rows("SELECT idstatus,nome_status FROM status_imagem")
+    }
+    for render in data["renders"]:
+        render["stage_name"] = stages.get(render.get("status_id"), "")
+    data["files"] = (
+        reader.rows(
+            "SELECT al.*,fi.imagem_id,fi.funcao_id FROM arquivo_log al JOIN funcao_imagem fi ON fi.idfuncao_imagem=al.funcao_imagem_id WHERE fi.imagem_id IN ("
+            + ",".join(["%s"] * len(ids))
+            + ")",
+            ids,
+        )
+        if ids
+        else []
+    )
     return data
 
 

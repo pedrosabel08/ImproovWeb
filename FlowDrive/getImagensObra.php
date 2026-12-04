@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../conexao.php';
+require_once __DIR__ . '/../helpers/imagem_scope_order.php';
+$scopeOrder = flow_imagem_scope_order_sql('imagens_cliente_obra');
 header('Content-Type: application/json');
 
 $data = json_decode(file_get_contents('php://input'), true);
@@ -20,7 +22,8 @@ $tiposStr = implode(',', $tiposEscapados);
 
 $sql = "SELECT idimagens_cliente_obra, imagem_nome 
         FROM imagens_cliente_obra 
-        WHERE obra_id=$obra_id AND tipo_imagem IN ($tiposStr)";
+        WHERE obra_id=$obra_id AND tipo_imagem IN ($tiposStr)
+        ORDER BY $scopeOrder";
 
 $res = $conn->query($sql);
 

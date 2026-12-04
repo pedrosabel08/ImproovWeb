@@ -418,11 +418,11 @@ function inserir_arquivo_angulo_no_banco($conn, $obraId, $tipoImagemNome, $image
 function flow_angulo_put_once($sftp, string $destination, string $localPath, array &$logs): bool
 {
     if ($sftp->file_exists($destination)) {
-        return $sftp->size($destination) === filesize($localPath);
+        return $sftp->filesize($destination) === filesize($localPath);
     }
     $temporary = $destination . '.part';
     return sftp_put_with_fallback($sftp, $temporary, $localPath, $logs)
-        && $sftp->size($temporary) === filesize($localPath)
+        && $sftp->filesize($temporary) === filesize($localPath)
         && $sftp->rename($temporary, $destination);
 }
 
@@ -529,8 +529,12 @@ function inserir_angulo_servidor_clientes($conn, $imagem_id, $historico_id, $pat
         $logs[] = 'sftp_upload_ok=' . $destFile;
 
         $nomeOriginal = resolver_nome_arquivo_angulo($pathAngulo, $localPath);
-        $logged = mp_row($conn, 'SELECT idarquivo FROM arquivos WHERE imagem_id=? AND categoria_id=7 AND caminho=?',
-            'is', [$imagem_id,$destFile]) || inserir_arquivo_angulo_no_banco(
+        $logged = mp_row(
+            $conn,
+            'SELECT idarquivo FROM arquivos WHERE imagem_id=? AND categoria_id=7 AND caminho=?',
+            'is',
+            [$imagem_id, $destFile]
+        ) || inserir_arquivo_angulo_no_banco(
             $conn,
             (int)$obraId,
             (string)$tipoImagem,
@@ -545,10 +549,14 @@ function inserir_angulo_servidor_clientes($conn, $imagem_id, $historico_id, $pat
             $logs
         );
 
-        if (!$logged) return ['clientes'=>false,'vps'=>$vpsOk];
-        mp_query($conn, "UPDATE arquivos SET status='antigo' WHERE imagem_id=? AND categoria_id=7 AND caminho<>? AND status='atualizado'",
-            'is', [$imagem_id,$destFile])->close();
-        $vpsUploadResult = $vpsOk ? ['remote'=>true] : enviar_angulo_para_vps(
+        if (!$logged) return ['clientes' => false, 'vps' => $vpsOk];
+        mp_query(
+            $conn,
+            "UPDATE arquivos SET status='antigo' WHERE imagem_id=? AND categoria_id=7 AND caminho<>? AND status='atualizado'",
+            'is',
+            [$imagem_id, $destFile]
+        )->close();
+        $vpsUploadResult = $vpsOk ? ['remote' => true] : enviar_angulo_para_vps(
             (string)$localPath,
             (string)$nomenclatura,
             (string)$categoriaDir,
@@ -575,7 +583,7 @@ function flow_angulo_publicar_job(mysqli $conn, int $image, int $jobId, ?callabl
     $conn->begin_transaction();
     try {
         $context = flow_angulo_contexto($conn, $image, true);
-        $job = mp_row($conn, 'SELECT * FROM flow_angulo_decisao WHERE id=? AND imagem_id=? AND tentar_em<=NOW() FOR UPDATE', 'ii', [$jobId,$image]);
+        $job = mp_row($conn, 'SELECT * FROM flow_angulo_decisao WHERE id=? AND imagem_id=? AND tentar_em<=NOW() FOR UPDATE', 'ii', [$jobId, $image]);
         if (!$job) {
             $conn->commit();
             return 'ignorado';
@@ -590,13 +598,21 @@ function flow_angulo_publicar_job(mysqli $conn, int $image, int $jobId, ?callabl
             LEFT JOIN imagem_enquadramentos_3d e ON e.historico_id=h.id WHERE h.id=?', 'i', [(int)$job['historico_id']]);
         $logs = [];
         try {
-            $capture = !empty($media['captura']) ? enq_capture_path((int)$media['obra_id'],(int)$media['enquadramento'],$media['captura']) : null;
-            if (!$capture && str_starts_with((string)($media['caminho_imagem']??''),'flow-angle/')) {
-                $capture = enq_toon_path((int)$context['obra_id'],$media['caminho_imagem']);
+            $capture = !empty($media['captura']) ? enq_capture_path((int)$media['obra_id'], (int)$media['enquadramento'], $media['captura']) : null;
+            if (!$capture && str_starts_with((string)($media['caminho_imagem'] ?? ''), 'flow-angle/')) {
+                $capture = enq_toon_path((int)$context['obra_id'], $media['caminho_imagem']);
             }
             $publisher ??= 'inserir_angulo_servidor_clientes';
             $result = $media && ($capture || $media['imagem']) ? $publisher(
-                $conn,$image,(int)$job['historico_id'],(string)($media['imagem'] ?: $media['nome_arquivo']),$job['observacao'],(int)$job['ator_id'],$logs,$job,$capture
+                $conn,
+                $image,
+                (int)$job['historico_id'],
+                (string)($media['imagem'] ?: $media['nome_arquivo']),
+                $job['observacao'],
+                (int)$job['ator_id'],
+                $logs,
+                $job,
+                $capture
             ) : [];
         } catch (Throwable $error) {
             error_log('Publicação de ângulo pendente: ' . get_class($error));
@@ -605,9 +621,9 @@ function flow_angulo_publicar_job(mysqli $conn, int $image, int $jobId, ?callabl
         $nas = (int)(!empty($job['publicado_nas']) || !empty($result['clientes']));
         $vps = (int)(!empty($job['publicado_vps']) || !empty($result['vps']));
         $done = (int)($nas && $vps);
-        $delay = min(3600,30 * (2 ** min(7,(int)$job['tentativas'])));
+        $delay = min(3600, 30 * (2 ** min(7, (int)$job['tentativas'])));
         mp_query($conn, 'UPDATE flow_angulo_decisao SET publicado_nas=?, publicado_vps=?, tentativas=tentativas+1,
-            tentar_em=IF(?,NULL,DATE_ADD(NOW(),INTERVAL ? SECOND)) WHERE id=?', 'iiiii', [$nas,$vps,$done,$delay,$jobId])->close();
+            tentar_em=IF(?,NULL,DATE_ADD(NOW(),INTERVAL ? SECOND)) WHERE id=?', 'iiiii', [$nas, $vps, $done, $delay, $jobId])->close();
         $conn->commit();
         return $done ? 'publicado' : 'pendente';
     } catch (Throwable $error) {
@@ -615,4 +631,3 @@ function flow_angulo_publicar_job(mysqli $conn, int $image, int $jobId, ?callabl
         throw $error;
     }
 }
-

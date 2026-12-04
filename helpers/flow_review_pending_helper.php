@@ -10,6 +10,29 @@ function flow_review_pending_time(?string $value): ?int
     return $time === false ? null : $time;
 }
 
+function flow_review_pending_policy_uses_successors(?string $policy): bool
+{
+    return $policy !== null && !in_array($policy, [
+        'FINALIZACAO',
+        'FINALIZACAO_PLANTA_HUMANIZADA',
+        'POS_PRODUCAO',
+        'ALTERACAO',
+    ], true);
+}
+
+function flow_review_pending_needs_successors(array $tasks): bool
+{
+    foreach ($tasks as $task) {
+        if (($task['tipo_tarefa'] ?? 'imagem') === 'imagem'
+            && flow_planejamento_normalizar((string) ($task['status'] ?? '')) === 'aprovado com ajustes'
+            && flow_review_pending_policy_uses_successors(motor_requisitos_politica_funcao_imagem($task))
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Latest task cycle/status, rather than the first-ever start in execution summaries. */
 function flow_review_pending_evidence(array $stage, array $logs): array
 {
@@ -112,7 +135,7 @@ function flow_review_pending_classify(array $contexts, array $logs, array $round
         $policy = motor_requisitos_politica_funcao_imagem($stage);
         if ($policy === null) continue;
         $result[$id] = 'adjustment';
-        if (in_array($policy, ['FINALIZACAO', 'FINALIZACAO_PLANTA_HUMANIZADA', 'POS_PRODUCAO', 'ALTERACAO'], true)) continue;
+        if (!flow_review_pending_policy_uses_successors($policy)) continue;
 
         $boundary = $evidence[$id]['since'];
         if ($boundary === null) continue; // Missing legacy evidence must not hide unresolved work.
@@ -138,7 +161,7 @@ function flow_review_pending_classify(array $contexts, array $logs, array $round
 }
 
 /** Enrich only the already-authorized response, without exposing other tasks. */
-function flow_review_pending_enrich(mysqli $conn, array &$tasks): void
+function flow_review_pending_enrich(mysqli $conn, array &$tasks, array $avaliacoes = []): void
 {
     $imageIds = [];
     foreach ($tasks as $task) {
@@ -147,31 +170,44 @@ function flow_review_pending_enrich(mysqli $conn, array &$tasks): void
     $imageIds = array_values(array_unique(array_filter($imageIds)));
     $categories = [];
     if ($imageIds) {
+        $needsSuccessors = flow_review_pending_needs_successors($tasks);
+        $contextIds = $imageIds;
         $ids = implode(',', $imageIds);
         // Include real dependent candidates even when their status keeps them out of Flow Review.
         // Same scope used by priority evidence: secondary images and the facade base's consumers.
-        $result = $conn->query("SELECT DISTINCT i.idimagens_cliente_obra AS id
+        if ($needsSuccessors) {
+            $result = $conn->query("SELECT DISTINCT i.idimagens_cliente_obra AS id
             FROM imagens_cliente_obra i
             WHERE i.idimagens_cliente_obra IN ($ids) OR i.imagem_principal_id IN ($ids)
                OR (i.obra_id IN (SELECT b.obra_id FROM imagens_cliente_obra b
                    WHERE b.idimagens_cliente_obra IN ($ids) AND LOWER(TRIM(b.tipo_imagem)) = 'fachada')
                    AND LOWER(TRIM(i.tipo_imagem)) IN ('fachada', 'imagem externa'))");
-        $contextIds = array_column($result->fetch_all(MYSQLI_ASSOC), 'id');
-        $contexts = flow_imagens_contextos_operacionais_lote($conn, $contextIds);
-        $allTasks = [];
-        foreach ($contexts as $context) {
-            foreach ($context['etapas'] as $stage) $allTasks[] = ['tarefa_id' => $stage['funcao_imagem_id']];
+            $contextIds = array_column($result->fetch_all(MYSQLI_ASSOC), 'id');
         }
-        $logs = flow_execucao_carregar_logs($conn, $allTasks);
+        $contexts = flow_imagens_contextos_operacionais_lote($conn, $contextIds, [
+            'incluir_planejamento' => false,
+            'incluir_fluxo' => false,
+            'incluir_logs' => true,
+            'avaliar_requisitos' => $needsSuccessors,
+            'requisitos_precalculados' => $avaliacoes,
+        ]);
+        $allTasks = [];
+        $logs = [];
+        foreach ($contexts as &$context) {
+            foreach ($context['etapas'] as $stage) $allTasks[] = ['tarefa_id' => $stage['funcao_imagem_id']];
+            $logs += $context['logs_operacionais'];
+            unset($context['logs_operacionais']);
+        }
+        unset($context);
         if ($allTasks) {
             // Resubmission may keep the same task status. Its explicit Review event is
             // evidence of the current round, unlike a deadline-only/no-op task update.
             $taskSql = implode(',', array_map('intval', array_column($allTasks, 'tarefa_id')));
             $reviews = $conn->query("SELECT h.funcao_imagem_id, h.status_anterior, h.status_novo, h.data_aprovacao AS data
                 FROM historico_aprovacoes h
-                WHERE h.funcao_imagem_id IN ($taskSql)
-                  AND h.id = (SELECT MAX(latest.id) FROM historico_aprovacoes latest
-                              WHERE latest.funcao_imagem_id = h.funcao_imagem_id)");
+                JOIN (SELECT funcao_imagem_id, MAX(id) AS id
+                      FROM historico_aprovacoes WHERE funcao_imagem_id IN ($taskSql)
+                      GROUP BY funcao_imagem_id) latest ON latest.id = h.id");
             while ($review = $reviews->fetch_assoc()) {
                 $id = (int) $review['funcao_imagem_id'];
                 $logs[$id][] = $review + ['review_event' => true];

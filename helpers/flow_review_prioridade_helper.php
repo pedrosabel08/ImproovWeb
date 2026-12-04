@@ -132,7 +132,7 @@ function flow_review_prioridade_vinculos(array $candidate, array $evaluation, ar
 {
     $pending = array_values(array_filter(
         (array) ($evaluation['requisitos_avaliados'] ?? []),
-        static fn (array $requirement): bool => !empty($requirement['bloqueia_inicio'])
+        static fn(array $requirement): bool => !empty($requirement['bloqueia_inicio'])
     ));
     $links = [];
     foreach ($pending as $requirement) {
@@ -168,7 +168,7 @@ function flow_review_prioridade_estado_sucessora_inconsistente(array $links): ?s
  * Acrescenta sinais às tarefas em aprovação. Faz dois carregamentos em lote;
  * o motor de requisitos confirma o vínculo e os demais impedimentos de início.
  */
-function flow_review_prioridade_enriquecer(mysqli $conn, array &$tarefas): void
+function flow_review_prioridade_enriquecer(mysqli $conn, array &$tarefas, array &$avaliacoes = []): void
 {
     $indices = [];
     $ids = [];
@@ -210,8 +210,10 @@ function flow_review_prioridade_enriquecer(mysqli $conn, array &$tarefas): void
     $obraIdsModelagem = [];
     $facadeApprovalIds = [];
     foreach ($indices as $id => $index) {
-        if ((int) ($tarefas[$index]['funcao_id'] ?? 0) === 2
-            && ($tempoById[$id]['tipo_imagem'] ?? null) === 'Fachada') {
+        if (
+            (int) ($tarefas[$index]['funcao_id'] ?? 0) === 2
+            && ($tempoById[$id]['tipo_imagem'] ?? null) === 'Fachada'
+        ) {
             $facadeApprovalIds[$id] = true;
             $obraIdsModelagem[] = (int) ($tarefas[$index]['idobra'] ?? 0);
         }
@@ -292,6 +294,7 @@ function flow_review_prioridade_enriquecer(mysqli $conn, array &$tarefas): void
         foreach ($candidates as $candidate) {
             try {
                 $evaluation = motor_requisitos_avaliar_funcao_imagem($conn, (int) $candidate['idfuncao_imagem']);
+                $avaliacoes[(int) $candidate['idfuncao_imagem']] = $evaluation;
             } catch (Throwable $error) {
                 $evaluationErrors[] = $candidate;
                 continue;

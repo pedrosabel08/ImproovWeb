@@ -255,6 +255,7 @@ if (isset($_COOKIE['flow_auth']) && !empty($_COOKIE['flow_auth'])) {
     <script src="https://unpkg.com/tabulator-tables@5.5.0/dist/js/tabulator.min.js"></script>
 
 
+    <script src="<?php echo asset_url('../assets/js/imagem-scope-order.js'); ?>"></script>
     <script src="<?php echo asset_url('script.js'); ?>"></script>
 
 </body>

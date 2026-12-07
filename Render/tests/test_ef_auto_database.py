@@ -26,6 +26,7 @@ class AutomaticDatabaseTests(unittest.TestCase):
             for sql in (cls.root/'sql/2026-12-02_render_ef_automatic.sql').read_text().split(';'):
                 if sql.strip():c.execute(sql)
             c.execute('ALTER TABLE imagens_cliente_obra ADD substatus_id INT')
+            c.execute('ALTER TABLE imagens_cliente_obra ADD tipo_imagem VARCHAR(100) NULL')
             c.execute('ALTER TABLE obra ADD status_obra INT DEFAULT 0')
             c.execute('ALTER TABLE render_alta ADD job_folder TEXT')
             c.execute('ALTER TABLE render_alta MODIFY idrender_alta INT NOT NULL AUTO_INCREMENT, ADD data DATETIME, ADD previa_jpg TEXT')
@@ -54,6 +55,7 @@ class AutomaticDatabaseTests(unittest.TestCase):
         legacy.DatabaseTests.setUp(self)
         with self.db.cursor() as c:
             c.execute('DELETE FROM entregas_itens');c.execute('DELETE FROM entregas')
+            c.execute('UPDATE imagens_cliente_obra SET tipo_imagem=NULL')
             c.execute("INSERT INTO entregas VALUES (395,10,9,'2026-12-02',0,0,'Pendente')")
             c.execute('INSERT INTO entregas_itens VALUES (1,395,10)')
             c.execute("UPDATE colaborador SET nome_colaborador='Flow'")
@@ -78,6 +80,16 @@ class AutomaticDatabaseTests(unittest.TestCase):
                 if not selected:
                     classifier.side_effect=lambda image,**kw:{'decision':'IMPEDIMENTO','manual_max_allowed':True,'reason':'Aguardando seleção manual do MAX','snapshot_id':self.reader.rows('SELECT id FROM render_job_snapshots')[0]['id'],'render_origem_id':10,'tentativa_id':self.reader.rows('SELECT id FROM render_tentativas WHERE render_id=10')[0]['id'],'deadline_job_id':'d'*24}
                 self.automatic.analyze(self.worker.database,self.reader,{'entrega_id':395,'item_id':1},38)
+
+    def test_planta_humanizada_is_hidden_and_revalidation_rejects_it(self):
+        from deadline_ef_automatic import validate_delivery_context
+        self.analyze()
+        with self.db.cursor() as c:
+            c.execute("UPDATE imagens_cliente_obra SET tipo_imagem=' Planta Humanizada ' WHERE idimagens_cliente_obra=10")
+        self.assertEqual(self.api({'endpoint':'preparations'})['items'], [])
+        with self.worker.database.transaction() as cursor:
+            with self.assertRaises(RuntimeError):
+                validate_delivery_context(cursor, {'imagem_id': 10, 'responsavel_ef_id': 38})
 
     def test_positive_preparation_queue_and_authorization_audit(self):
         self.analyze();self.analyze()

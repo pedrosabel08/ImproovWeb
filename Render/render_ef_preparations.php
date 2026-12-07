@@ -32,6 +32,7 @@ try {
       JOIN obra o ON o.idobra=i.obra_id LEFT JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id
       LEFT JOIN render_alta src ON src.idrender_alta=r.render_origem_id
       WHERE p.estado NOT IN ('INVALIDADO','CANCELADO','DISPENSADO')
+      AND LOWER(TRIM(COALESCE(i.tipo_imagem,''))) <> 'planta humanizada'
       AND (r.id IS NULL OR (r.confirmado_em IS NULL AND r.novo_job_id IS NULL AND r.submissao_iniciada_em IS NULL AND r.status NOT IN ('CANCELADO','CONCLUIDO')))
       AND EXISTS(SELECT 1 FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id JOIN status_imagem s ON s.idstatus=e.status_id
         WHERE ei.imagem_id=p.imagem_id AND e.obra_id=i.obra_id AND UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%')

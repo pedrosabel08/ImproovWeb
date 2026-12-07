@@ -101,6 +101,7 @@ def validate_delivery_context(cursor, request):
         JOIN obra o ON o.idobra=e.obra_id JOIN status_imagem s ON s.idstatus=e.status_id
         JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=ei.imagem_id
         WHERE ei.imagem_id=%s AND e.obra_id=i.obra_id AND UPPER(s.nome_status)='EF'
+        AND LOWER(TRIM(COALESCE(i.tipo_imagem,''))) <> 'planta humanizada'
         AND o.status_obra=0 AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0
         AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%%' LIMIT 1""",
         (request["imagem_id"],),
@@ -187,8 +188,10 @@ class AutomaticEF:
                 params.extend(explicit)
             eligible = (
                 """FROM entregas e JOIN entregas_itens ei ON ei.entrega_id=e.id
+                JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=ei.imagem_id
                 JOIN status_imagem s ON s.idstatus=e.status_id JOIN obra o ON o.idobra=e.obra_id
                 WHERE UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0
+                AND LOWER(TRIM(COALESCE(i.tipo_imagem,''))) <> 'planta humanizada'
                 AND o.status_obra=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%%' AND ("""
                 + include
                 + ")"

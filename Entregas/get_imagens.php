@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../conexao.php';
+require_once __DIR__ . '/../helpers/imagem_scope_order.php';
+$scopeOrder = flow_imagem_scope_order_sql('ico');
 
 $obra_id = $_GET['obra_id'] ?? null;
 $status_id = $_GET['status_id'] ?? null;
@@ -28,7 +30,7 @@ $stmt = $conn->prepare("SELECT
             ?,
             CASE WHEN ? = 2 THEN 1 ELSE ? END
         )
-    ORDER BY ja_atribuida ASC, ico.imagem_nome ASC, ico.idimagens_cliente_obra ASC
+    ORDER BY ja_atribuida ASC, $scopeOrder
 ");
 
 $stmt->bind_param(

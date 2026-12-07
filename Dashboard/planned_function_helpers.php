@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/onboarding_helpers.php';
+require_once __DIR__ . '/../helpers/imagem_scope_order.php';
 
 function dashboard_table_exists(mysqli $conn, string $table): bool
 {
@@ -811,6 +812,7 @@ function dashboard_get_operational_queue_summary(mysqli $conn, int $obraId): arr
 
 function dashboard_fetch_planned_queue_dataset(mysqli $conn, int $obraId): array
 {
+    $scopeOrder = flow_imagem_scope_order_sql('ico');
     $summary = dashboard_get_operational_queue_summary($conn, $obraId);
     $functions = dashboard_get_function_catalog($conn);
     $collaboratorsByFunction = dashboard_get_collaborators_by_function($conn);
@@ -846,7 +848,7 @@ function dashboard_fetch_planned_queue_dataset(mysqli $conn, int $obraId): array
                 GROUP BY imagem_id
             ) exec_all ON exec_all.imagem_id = ico.idimagens_cliente_obra
             WHERE ico.obra_id = ?
-            ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), ico.idimagens_cliente_obra";
+            ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), $scopeOrder";
     } else {
         $sqlImages = "SELECT
                 ico.idimagens_cliente_obra AS imagem_id,
@@ -868,7 +870,7 @@ function dashboard_fetch_planned_queue_dataset(mysqli $conn, int $obraId): array
                 GROUP BY imagem_id
             ) exec_all ON exec_all.imagem_id = ico.idimagens_cliente_obra
             WHERE ico.obra_id = ?
-            ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), ico.idimagens_cliente_obra";
+            ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), $scopeOrder";
     }
     $stmtImages = $conn->prepare($sqlImages);
     if ($stmtImages) {
@@ -919,7 +921,7 @@ function dashboard_fetch_planned_queue_dataset(mysqli $conn, int $obraId): array
             LEFT JOIN funcao_imagem fi ON fi.idfuncao_imagem = ifp.funcao_imagem_id
             WHERE ico.obra_id = ?
               AND ifp.status <> 'CANCELADO'
-            ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), ico.idimagens_cliente_obra, ifp.ordem, fun.nome_funcao";
+            ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), $scopeOrder, ifp.ordem, fun.nome_funcao";
         $stmtPlanned = $conn->prepare($sqlPlanned);
         if ($stmtPlanned) {
             $stmtPlanned->bind_param('i', $obraId);

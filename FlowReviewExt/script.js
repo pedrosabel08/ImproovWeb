@@ -271,7 +271,7 @@ function agruparPorImagem(entregas) {
     grupo.totalVersoes = grupo.versoes.length;
     resultado.push(grupo);
   });
-  return resultado;
+  return resultado.sort(compareScopeImages);
 }
 
 function exibirGridImagens(imagens) {
@@ -730,8 +730,8 @@ function historyAJAX(imagemId) {
       );
     }
 
-    // Ordena por imagem_id para uma navegação previsível
-    gruposDaEntrega.sort((a, b) => Number(a.imagem_id) - Number(b.imagem_id));
+    // Scope sequence is independent of record creation and approval dates.
+    gruposDaEntrega = [...gruposDaEntrega].sort(compareScopeImages);
 
     gruposDaEntrega.forEach((gr) => {
       // Última versão geral do grupo (já estão ordenadas em agruparPorImagem)

@@ -73,8 +73,10 @@ $conn->close();
         <!-- Page Header -->
         <div class="page-header" data-motion="header">
             <div class="page-header-left">
-                <div><h1 class="page-title">Central de Entregas</h1>
-                <p class="central-date"><i class="fa-regular fa-calendar" aria-hidden="true"></i> <time id="centralToday"></time></p></div>
+                <div>
+                    <h1 class="page-title">Central de Entregas</h1>
+                    <p class="central-date"><i class="fa-regular fa-calendar" aria-hidden="true"></i> <time id="centralToday"></time></p>
+                </div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;">
                 <button class="btn-relatorio" id="btnRelatorioProducao" title="Relatório de Produção">
@@ -180,7 +182,8 @@ $conn->close();
         </section>
 
         <section class="central-upcoming" id="centralUpcoming" aria-label="Próximas entregas">
-            <div class="central-section-heading"><h2><i class="fa-regular fa-calendar-days" aria-hidden="true"></i> Próximas entregas</h2>
+            <div class="central-section-heading">
+                <h2><i class="fa-regular fa-calendar-days" aria-hidden="true"></i> Próximas entregas</h2>
                 <div class="central-period-actions"><button type="button" data-upcoming-shift="-7" aria-label="Sete dias anteriores"><i class="fa-solid fa-chevron-left"></i></button><button type="button" id="upcomingToday">Hoje</button><span id="upcomingPeriod"></span><button type="button" data-upcoming-shift="7" aria-label="Próximos sete dias"><i class="fa-solid fa-chevron-right"></i></button></div>
             </div>
             <div class="central-days" id="centralDays"></div>
@@ -192,8 +195,13 @@ $conn->close();
                 <button type="button" data-central-view="kanban" aria-pressed="false"><i class="fa-solid fa-table-columns" aria-hidden="true"></i> Kanban</button>
                 <button type="button" data-central-view="calendar" aria-pressed="false"><i class="fa-regular fa-calendar" aria-hidden="true"></i> Calendário</button>
             </div>
-            <label class="central-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="centralSearch" aria-label="Buscar entrega, obra ou código" placeholder="Buscar entrega, obra ou código…" autocomplete="off"></label>
-            <label class="central-sort">Ordenar <select id="centralSort"><option value="deadline">Prazo</option><option value="progress">Progresso</option><option value="obra">Obra</option></select></label>
+            <label class="central-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="centralSearch" aria-label="Buscar entrega, obra, código ou nome da imagem" placeholder="Buscar entrega, obra, código ou imagem…" autocomplete="off"></label>
+            <label class="central-sort">Ordenar <select id="centralSort">
+                    <option value="recent">Últimas entregues</option>
+                    <option value="deadline">Prazo</option>
+                    <option value="progress">Progresso</option>
+                    <option value="obra">Obra</option>
+                </select></label>
         </div>
         <div class="central-quick-filters" role="group" aria-label="Filtros rápidos">
             <button type="button" data-quick="all">Todas <span></span></button><button type="button" data-quick="late">Atrasadas <span></span></button><button type="button" data-quick="today">Hoje <span></span></button><button type="button" data-quick="tomorrow">Amanhã <span></span></button><button type="button" data-quick="week">Próximos 7 dias <span></span></button><button type="button" data-quick="ready" title="Total de imagens disponíveis para envio nas entregas que correspondem aos filtros por obra, etapa e pesquisa">Prontas para envio <span></span><small></small></button>
@@ -202,55 +210,70 @@ $conn->close();
         <div id="centralFeedback" class="central-feedback" role="status" hidden><canvas data-thinking-orb data-orb-state="composing" aria-label="Carregando entregas"></canvas><span id="centralFeedbackText">Carregando entregas…</span><button type="button" id="centralRetry" hidden>Tentar novamente</button></div>
         <p id="centralArchiveNotice" class="central-archive-notice" hidden><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Entregas arquivadas e de obras inativas</p>
         <div class="central-workspace" id="centralWorkspace" aria-label="Entregas">
-        <div id="centralOperational"></div>
-        <section id="centralCalendar" hidden aria-label="Calendário de entregas">
-            <div class="central-calendar-toolbar"><div class="central-period-actions"><button type="button" data-calendar-shift="-1" aria-label="Período anterior"><i class="fa-solid fa-chevron-left"></i></button><button type="button" data-calendar-shift="1" aria-label="Próximo período"><i class="fa-solid fa-chevron-right"></i></button><h2 id="centralCalendarTitle"></h2></div><div class="central-period-actions"><button type="button" id="calendarToday">Hoje</button><div class="central-segment" role="group" aria-label="Período do calendário"><button type="button" data-calendar-mode="week">Semana</button><button type="button" data-calendar-mode="month">Mês</button></div></div></div>
-            <div class="central-legend"><span data-situation="atrasada">Atrasadas</span><span data-situation="pendente">A entregar</span><span data-situation="parcial">Em andamento</span><span data-situation="concluida">Enviadas</span><span data-situation="hold">HOLD</span></div>
-            <p id="centralCalendarScrollHint" class="central-calendar-scroll-hint" hidden>Deslize horizontalmente para ver todos os dias.</p>
-            <div id="centralCalendarGrid" tabindex="0" aria-label="Datas e entregas do calendário"></div>
-        </section>
+            <div id="centralOperational"></div>
+            <section id="centralCalendar" hidden aria-label="Calendário de entregas">
+                <div class="central-calendar-toolbar">
+                    <div class="central-period-actions"><button type="button" data-calendar-shift="-1" aria-label="Período anterior"><i class="fa-solid fa-chevron-left"></i></button><button type="button" data-calendar-shift="1" aria-label="Próximo período"><i class="fa-solid fa-chevron-right"></i></button>
+                        <h2 id="centralCalendarTitle"></h2>
+                    </div>
+                    <div class="central-period-actions"><button type="button" id="calendarToday">Hoje</button>
+                        <div class="central-segment" role="group" aria-label="Período do calendário"><button type="button" data-calendar-mode="week">Semana</button><button type="button" data-calendar-mode="month">Mês</button></div>
+                    </div>
+                </div>
+                <div class="central-legend"><span data-situation="atrasada">Atrasadas</span><span data-situation="pendente">A entregar</span><span data-situation="parcial">Em andamento</span><span data-situation="concluida">Enviadas</span><span data-situation="hold">HOLD</span></div>
+                <p id="centralCalendarScrollHint" class="central-calendar-scroll-hint" hidden>Deslize horizontalmente para ver todos os dias.</p>
+                <div id="centralCalendarGrid" tabindex="0" aria-label="Datas e entregas do calendário"></div>
+            </section>
 
-        <!-- Kanban Board -->
-        <div class="kanban-scroll-area" id="centralKanban" hidden>
-            <div class="kanban-board" id="kanban" data-motion-group="cards">
-                <div class="column" data-status="atrasada">
-                    <div class="column-header">
-                        <span class="column-title">
-                            <i class="fa-solid fa-triangle-exclamation"
-                                style="color:var(--status-reprovado);margin-right:6px;"></i>
-                            Atrasadas
-                        </span>
-                        <span class="column-count" id="count-atrasada">0</span>
-                    </div>
+            <!-- Kanban Board -->
+            <div class="kanban-scroll-area" id="centralKanban" hidden>
+                <div class="kanban-board" id="kanban" data-motion-group="cards">
+                    <div class="column" data-status="atrasada">
+                        <div class="column-header">
+                            <span class="column-title">
+                                <i class="fa-solid fa-triangle-exclamation"
+                                    style="color:var(--status-reprovado);margin-right:6px;"></i>
+                                Atrasadas
+                            </span>
+                            <span class="column-count" id="count-atrasada">0</span>
+                        </div>
                         <div class="column-cards"></div>
-                </div>
-                <div class="column" data-status="pendente,parcial,hold">
-                    <div class="column-header">
-                        <span class="column-title">
-                            <i class="fa-solid fa-clock" style="color:var(--status-andamento);margin-right:6px;"></i>
-                            A entregar
-                        </span>
-                        <span class="column-count" id="count-pendente">0</span>
                     </div>
+                    <div class="column" data-status="pendente,parcial,hold">
+                        <div class="column-header">
+                            <span class="column-title">
+                                <i class="fa-solid fa-clock" style="color:var(--status-andamento);margin-right:6px;"></i>
+                                A entregar
+                            </span>
+                            <span class="column-count" id="count-pendente">0</span>
+                        </div>
                         <div class="column-cards"></div>
-                </div>
-                <div class="column" data-status="concluida">
-                    <div class="column-header">
-                        <span class="column-title">
-                            <i class="fa-solid fa-paper-plane" style="color:var(--accent);margin-right:6px;"></i>
-                            Enviado / Aguardando
-                        </span>
-                        <span class="column-count" id="count-concluida">0</span>
                     </div>
+                    <div class="column" data-status="concluida">
+                        <div class="column-header">
+                            <span class="column-title">
+                                <i class="fa-solid fa-paper-plane" style="color:var(--accent);margin-right:6px;"></i>
+                                Enviado / Aguardando
+                            </span>
+                            <span class="column-count" id="count-concluida">0</span>
+                        </div>
                         <div class="column-cards"></div>
+                    </div>
                 </div>
             </div>
-        </div>
         </div><!-- /.central-workspace -->
 
     </div><!-- /.container -->
 
-    <dialog id="centralKpiDetail" class="central-kpi-dialog" aria-labelledby="centralKpiTitle"><div class="central-section-heading"><h2 id="centralKpiTitle"></h2><button type="button" id="closeCentralKpi" aria-label="Fechar indicador"><i class="fa-solid fa-xmark"></i></button></div><p id="centralKpiDescription"></p><p id="centralKpiValues"></p><p id="centralKpiDates"></p><div class="central-kpi-daily" id="centralKpiDaily"></div></dialog>
+    <dialog id="centralKpiDetail" class="central-kpi-dialog" aria-labelledby="centralKpiTitle">
+        <div class="central-section-heading">
+            <h2 id="centralKpiTitle"></h2><button type="button" id="closeCentralKpi" aria-label="Fechar indicador"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <p id="centralKpiDescription"></p>
+        <p id="centralKpiValues"></p>
+        <p id="centralKpiDates"></p>
+        <div class="central-kpi-daily" id="centralKpiDaily"></div>
+    </dialog>
 
     <!-- ====== Modal: Adicionar Entrega ====== -->
     <div id="modalAdicionarEntrega" class="modal">
@@ -494,15 +517,15 @@ $conn->close();
     <!-- Scripts -->
     <script>
         window.STATUS_IMAGENS = <?php
-        $statusArr = [];
-foreach ($status_imagens as $s) {
-    $statusArr[] = [
-        'id' => intval($s['idstatus'] ?? $s['id'] ?? 0),
-        'nome' => htmlspecialchars_decode($s['nome_status'] ?? $s['nome'] ?? '')
-    ];
-}
-echo json_encode($statusArr);
-?>;
+                                $statusArr = [];
+                                foreach ($status_imagens as $s) {
+                                    $statusArr[] = [
+                                        'id' => intval($s['idstatus'] ?? $s['id'] ?? 0),
+                                        'nome' => htmlspecialchars_decode($s['nome_status'] ?? $s['nome'] ?? '')
+                                    ];
+                                }
+                                echo json_encode($statusArr);
+                                ?>;
     </script>
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
@@ -516,7 +539,9 @@ echo json_encode($statusArr);
     <script src="<?php echo asset_url('card-ui.js') . '&t=' . filemtime(__DIR__ . '/card-ui.js'); ?>"></script>
     <script src="<?php echo asset_url('central.js') . '&t=' . filemtime(__DIR__ . '/central.js'); ?>"></script>
     <script src="<?php echo asset_url('script.js') . '&t=' . filemtime(__DIR__ . '/script.js'); ?>"></script>
-    <script>window.FlowMotion && window.FlowMotion.init();</script>
+    <script>
+        window.FlowMotion && window.FlowMotion.init();
+    </script>
     <script src="<?php echo asset_url('../script/sidebar.js'); ?>"></script>
     <script src="<?php echo asset_url('../script/controleSessao.js'); ?>&authReturn=1"></script>
 </body>

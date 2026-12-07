@@ -167,8 +167,8 @@ $historico_id = isset($data['historico_id']) ? intval($data['historico_id']) : 0
 $acaoRaw = isset($data['acao']) ? trim((string)$data['acao']) : '';
 $observacao = trim((string)($data['observacao'] ?? $data['motivo'] ?? ''));
 $debug = isset($_GET['debug']) && (string)$_GET['debug'] === '1';
-if (defined('FLOW_REVIEW_LEGACY_ANGULO') && $historico_id && isset($data['liberada'],$data['sugerida'])) {
-    $legacy = mp_row($conn,'SELECT funcao_imagem_id FROM historico_aprovacoes_imagens WHERE id=?','i',[$historico_id]);
+if (defined('FLOW_REVIEW_LEGACY_ANGULO') && $historico_id && isset($data['liberada'], $data['sugerida'])) {
+    $legacy = mp_row($conn, 'SELECT funcao_imagem_id FROM historico_aprovacoes_imagens WHERE id=?', 'i', [$historico_id]);
     $funcao_imagem_id = (int)($legacy['funcao_imagem_id'] ?? 0);
     $acaoRaw = $data['liberada'] ? ($data['sugerida'] ? 'escolhido_com_ajustes' : 'escolhido') : ($data['sugerida'] ? 'ajustes' : '');
     $observacao = trim((string)($data['motivo_sugerida'] ?? ''));
@@ -188,8 +188,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !flow_angulo_csrf($_SESSION)) {
     echo json_encode(['success' => false, 'message' => 'Atualize a página e tente novamente.']);
     exit;
 }
-if (!$imagem_id || !$funcao_imagem_id || !$historico_id || $acao === ''
-    || mb_strlen($observacao)>4000 || ($acao!=='escolhido' && $observacao==='')) {
+if (
+    !$imagem_id || !$funcao_imagem_id || !$historico_id || $acao === ''
+    || mb_strlen($observacao) > 4000 || ($acao === 'ajustes' && $observacao === '')
+) {
     http_response_code(400);
     echo json_encode(['success' => false, 'message' => 'Dados incompletos.']);
     exit;
@@ -201,6 +203,7 @@ if ($responsavelColab <= 0 && isset($_SESSION['idusuario'])) {
     if ($idusuarioSess > 0 && ($stResp = $conn->prepare('SELECT idcolaborador FROM usuario WHERE idusuario = ? LIMIT 1'))) {
         $stResp->bind_param('i', $idusuarioSess);
         $stResp->execute();
+        $tmpColab = null;
         $stResp->bind_result($tmpColab);
         if ($stResp->fetch()) {
             $responsavelColab = (int)$tmpColab;
@@ -267,6 +270,7 @@ if ($acao === 'ajustes') {
 if (in_array($acao, ['escolhido', 'escolhido_com_ajustes'], true)) {
     if ($stR00 = $conn->prepare('SELECT idstatus FROM status_imagem WHERE UPPER(nome_status) = "R00" LIMIT 1')) {
         $stR00->execute();
+        $tmpStatusR00 = null;
         $stR00->bind_result($tmpStatusR00);
         if ($stR00->fetch()) {
             $statusIdR00 = (int)$tmpStatusR00;
@@ -299,8 +303,12 @@ try {
         'obra_nome' => $obra_nome,
     ], $logs);
     if (!empty($decision['repetida'])) {
-        echo json_encode(['success' => true, 'status' => $statusNovo,
-            'sftp_inserido' => (bool)$decision['publicado_nas'], 'vps_inserido' => (bool)$decision['publicado_vps']]);
+        echo json_encode([
+            'success' => true,
+            'status' => $statusNovo,
+            'sftp_inserido' => (bool)$decision['publicado_nas'],
+            'vps_inserido' => (bool)$decision['publicado_vps']
+        ]);
         exit;
     }
     $flowConnectAngleEventId = $decision['flowConnectAngleEventId'];

@@ -903,6 +903,83 @@ let funcaoGlobalSelecionada = null;
 let colaboradorGlobalSelecionado = null;
 let statusGlobalSelecionado = null;
 let flowReviewQueueContext = "home";
+// Estado da página: navegação interna preserva; um novo acesso reinicia.
+let flowReviewViewMode = "pending";
+
+function flowReviewMatchesView(task) {
+  return (
+    flowReviewViewMode === "all" || Boolean(task?.flow_review_pending_category)
+  );
+}
+
+function flowReviewPendingCounts(tasks) {
+  const counts = { approval: 0, adjustment: 0, direction: 0 };
+  const seen = new Set();
+  tasks.forEach((task) => {
+    const key = `${getTaskTipo(task)}:${task.idfuncao_imagem}`;
+    const category = task.flow_review_pending_category;
+    if (seen.has(key) || !Object.hasOwn(counts, category)) return;
+    seen.add(key);
+    counts[category]++;
+  });
+  return counts;
+}
+
+function flowReviewWorkCountMarkup(tasks, totalInFlow) {
+  const counts = flowReviewPendingCounts(tasks);
+  const labels = [
+    [counts.approval, "para aprovar", "approval", "fa-clock"],
+    [counts.adjustment, "em ajuste", "adjustment", "fa-wrench"],
+    [counts.direction, "aguardando direção", "direction", "fa-compass"],
+  ]
+    .filter(([count]) => count > 0)
+    .map(
+      ([count, label, category, icon]) =>
+        `<strong class="fr-work-status-badge fr-work-status-badge--${category}"><i class="fa-solid ${icon}" aria-hidden="true"></i>${count} ${label}</strong>`,
+    );
+  return `${labels.join("")}<span>${labels.length ? "· " : ""}${totalInFlow} no fluxo</span>`;
+}
+
+function flowReviewSetViewMode(mode) {
+  flowReviewViewMode = mode === "all" ? "all" : "pending";
+  document.querySelectorAll("[data-fr-view]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.frView === flowReviewViewMode),
+    );
+  });
+  const obra = document.getElementById("filtro_obra")?.value;
+  if (obra) filtrarTarefasPorObra(obra);
+  else applyHomeFilters();
+}
+
+function flowReviewRenderEmpty(container, tasksBeforeFilters) {
+  const allClear =
+    flowReviewViewMode === "pending" &&
+    !tasksBeforeFilters.some(flowReviewMatchesView);
+  const description = allClear
+    ? "Nenhuma pendência ativa de aprovação, ajuste ou direção no momento."
+    : tasksBeforeFilters.length
+      ? "Nenhuma imagem corresponde aos filtros selecionados."
+      : "Não há tarefas de revisão no momento.";
+  container.innerHTML = `<div class="fr-view-empty" role="status">
+    <i class="fa-solid ${allClear ? "fa-circle-check" : "fa-magnifying-glass"}" aria-hidden="true"></i>
+    <h2>${allClear ? "Tudo em dia!" : "Nenhum resultado"}</h2>
+    <p>${description}</p>
+    ${flowReviewViewMode === "pending" ? '<button type="button" class="fr-queue-cta">Visualizar todas as obras</button>' : ""}
+  </div>`;
+  container
+    .querySelector("button")
+    ?.addEventListener("click", () => flowReviewSetViewMode("all"));
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-fr-view]").forEach((button) => {
+    button.addEventListener("click", () =>
+      flowReviewSetViewMode(button.dataset.frView),
+    );
+  });
+});
 
 // The backend assigns one canonical rank to every V1 approval. Frontend
 // surfaces only consume that rank; priority levels and tie-break rules live
@@ -1147,6 +1224,8 @@ async function flowReviewRefreshPriorityData() {
     activeTask?.nomenclatura ||
     "";
   if (obraName) {
+    const taskListScroll =
+      document.getElementById("stab-items")?.scrollTop || 0;
     await buscarMencoesDoUsuario();
     filtrarTarefasPorObra(obraName);
     flowReviewQueueContext = queueContext;
@@ -1156,8 +1235,10 @@ async function flowReviewRefreshPriorityData() {
     flowReviewRenderTaskPriority(activeTask);
     flowReviewUpdateQueueControls("task");
     if (window._stabSetActive) window._stabSetActive(funcaoImagemId);
+    const taskList = document.getElementById("stab-items");
+    if (taskList) taskList.scrollTop = taskListScroll;
   } else {
-    await exibirCardsDeObra(dadosTarefas, { silent: true });
+    await applyHomeFilters({ silent: true });
     flowReviewUpdateQueueControls("home");
   }
 }
@@ -1325,13 +1406,13 @@ function refreshHomeFilterOptions() {
 }
 
 // Filtra os cards de obra com base nos filtros da sidebar home
-function applyHomeFilters() {
+function applyHomeFilters({ silent = false } = {}) {
   const filtros = flowReviewGetHomeFilterValues();
   const filtradas = dadosTarefas.filter((task) =>
     flowReviewMatchesHomeFilters(task, filtros),
   );
 
-  exibirCardsDeObra(filtradas);
+  const rendering = exibirCardsDeObra(filtradas, { silent });
 
   const tarefasDaObraSelecionada = filtros.obra
     ? dadosTarefas.filter((task) => task.nomenclatura === filtros.obra)
@@ -1342,6 +1423,7 @@ function applyHomeFilters() {
         ?.colaborador_id
     : null;
   loadKpis(obraId, colaboradorId);
+  return rendering;
 }
 
 // ── KPI Bar module ────────────────────────────────────────────────────────────
@@ -1560,6 +1642,22 @@ async function buscarMencoesDoUsuario() {
 
 async function exibirCardsDeObra(tarefas, { silent = false } = {}) {
   const mencoes = await buscarMencoesDoUsuario();
+  const totaisNoFluxo = new Map();
+  dadosTarefas
+    .filter((task) => flowReviewMatchesHomeFilters(task))
+    .forEach((task) => {
+      totaisNoFluxo.set(
+        task.nomenclatura,
+        (totaisNoFluxo.get(task.nomenclatura) || 0) + 1,
+      );
+    });
+  // Mantém a interseção dos filtros em todos os caminhos de atualização.
+  tarefas = Array.isArray(tarefas)
+    ? tarefas.filter(
+        (task) =>
+          flowReviewMatchesView(task) && flowReviewMatchesHomeFilters(task),
+      )
+    : [];
 
   // if (mencoes.total_mencoes > 0) {
   //     Swal.fire({
@@ -1575,8 +1673,7 @@ async function exibirCardsDeObra(tarefas, { silent = false } = {}) {
   container.setAttribute("aria-busy", "false");
 
   if (!Array.isArray(tarefas) || tarefas.length === 0) {
-    container.innerHTML =
-      '<p style="text-align: center; color: #888; margin-top: 24px;">Não há tarefas de revisão no momento.</p>';
+    flowReviewRenderEmpty(container, dadosTarefas);
     flowReviewUpdateQueueControls(
       document.getElementById("filtro_obra")?.value ? "obra" : "home",
     );
@@ -1822,7 +1919,14 @@ async function exibirCardsDeObra(tarefas, { silent = false } = {}) {
         </div>
         <div class="obra-info">
             <h3>${tarefasDaObra[0].nomenclatura}</h3>
-            <p class="obra-task-count"><strong>${aprovacoesNaFila.length} para aprovar</strong><span>· ${tarefasDaObra.length} no fluxo</span></p>
+            <p class="obra-task-count ${flowReviewViewMode === "pending" ? "obra-task-count--pending" : ""}">${
+              flowReviewViewMode === "pending"
+                ? flowReviewWorkCountMarkup(
+                    tarefasDaObra,
+                    totaisNoFluxo.get(nomenclatura) || 0,
+                  )
+                : `<strong class="fr-work-status-badge fr-work-status-badge--approval"><i class="fa-solid fa-clock" aria-hidden="true"></i>${aprovacoesNaFila.length} para aprovar</strong><span>· ${tarefasDaObra.length} no fluxo</span>`
+            }</p>
             ${resumoPrioridade ? `<p class="obra-priority-summary">${escapeHtml(resumoPrioridade)}</p>` : ""}
             ${proximaAprovacao ? `<div class="obra-next-approval"><span>Próxima: ${escapeHtml(proximaAprovacao.imagem_nome || "Imagem")} · ${escapeHtml(proximaAprovacao.nome_funcao || "Função")}</span>${proximaRazao ? `<small>${escapeHtml(proximaRazao)}</small>` : ""}</div>` : ""}
         </div>
@@ -1946,7 +2050,10 @@ function filtrarTarefasPorObra(obraSelecionada) {
   });
 
   // Exibe as tarefas filtradas
-  exibirTarefas(flowReviewOrderTasks(tarefasFiltradas), tarefasDaObra);
+  exibirTarefas(
+    flowReviewOrderTasks(tarefasFiltradas.filter(flowReviewMatchesView)),
+    tarefasDaObra,
+  );
 }
 
 function atualizarSelectColaborador(tarefas) {
@@ -2497,8 +2604,7 @@ function exibirTarefas(tarefas, tarefasCompletas) {
       tarefasImagensObra.querySelectorAll(".task-item"),
     );
   } else {
-    container.innerHTML =
-      '<p style="text-align: center; color: #888;">Não há tarefas de revisão no momento.</p>';
+    flowReviewRenderEmpty(tarefasImagensObra, dadosTarefas);
   }
 }
 
@@ -4373,7 +4479,7 @@ function flowReviewRenderEnvioApprovalInfo(
 
 function historyAJAX(idfuncao_imagem, tipo_tarefa = null, options = {}) {
   const preservedViewState = options.preserveView
-    ? captureFlowReviewViewState()
+    ? options.viewState || captureFlowReviewViewState()
     : null;
   const requestSequence = ++historyRequestSequence;
   exitEnviosComparison(false);
@@ -5233,7 +5339,9 @@ function exibirSidebarTabulator(tarefas) {
         (t.imagem_nome || "").toLowerCase().includes(search) ||
         (t.nome_colaborador || "").toLowerCase().includes(search) ||
         (t.nome_funcao || "").toLowerCase().includes(search);
-      return matchFuncao && matchColab && matchSearch;
+      return (
+        flowReviewMatchesView(t) && matchFuncao && matchColab && matchSearch
+      );
     });
 
     itemsDiv.innerHTML = "";
@@ -5250,17 +5358,17 @@ function exibirSidebarTabulator(tarefas) {
         ? "tarefa-status--hold-approval"
         : statusMeta.key === "in-progress"
           ? "tarefa-status--in-progress"
-        : statusMeta.key === "approval"
-          ? "tarefa-status--approval"
-          : statusMeta.key === "critical"
-            ? "tarefa-status--adjust"
-            : statusMeta.key === "approved-adjust"
-              ? "tarefa-status--approved-adjust"
-              : statusMeta.label === "Aprovado"
-                ? "tarefa-status--approved"
-                : statusMeta.key === "direction"
-                  ? "tarefa-status--direction"
-                  : "tarefa-status--default";
+          : statusMeta.key === "approval"
+            ? "tarefa-status--approval"
+            : statusMeta.key === "critical"
+              ? "tarefa-status--adjust"
+              : statusMeta.key === "approved-adjust"
+                ? "tarefa-status--approved-adjust"
+                : statusMeta.label === "Aprovado"
+                  ? "tarefa-status--approved"
+                  : statusMeta.key === "direction"
+                    ? "tarefa-status--direction"
+                    : "tarefa-status--default";
 
       const item = document.createElement("div");
       item.className = "tarefa-item";
@@ -9267,9 +9375,17 @@ async function handleFlowReviewRealtimeEvent(payload) {
 
   await refreshFlowReviewTaskSnapshot();
   if (scope.taskOpen && scope.funcaoId) {
+    const viewState = captureFlowReviewViewState();
+    // Atualiza a navegação sem fechar a imagem que está sendo revisada.
+    if (scope.obraNome) {
+      const queueContext = flowReviewQueueContext;
+      filtrarTarefasPorObra(scope.obraNome);
+      flowReviewQueueContext = queueContext;
+    }
     await historyAJAX(scope.funcaoId, scope.tipoTarefa, {
       preserveView: true,
       realtime: true,
+      viewState,
     });
   } else {
     refreshFlowReviewVisibleTaskList(scope);
@@ -9288,7 +9404,10 @@ window.addEventListener("improov:flowReviewUpdated", (event) => {
 
 window.addEventListener("improov:funcaoAtualizada", (event) => {
   const payload = event.detail;
-  if (!payload?.issue_id) return;
+  if (!payload?.issue_id) {
+    flowReviewScheduleOperationalRefresh();
+    return;
+  }
   flowReviewRealtimeQueue = flowReviewRealtimeQueue
     .then(() =>
       handleFlowReviewRealtimeEvent({
@@ -9298,6 +9417,28 @@ window.addEventListener("improov:funcaoAtualizada", (event) => {
     )
     .catch((error) => console.error("FlowReview realtime:", error));
 });
+
+// Render approval, stage advancement and reopening already broadcast on these channels.
+// Coalesce bursts; fetch the same authorized snapshot with freshly classified pending tasks.
+let flowReviewOperationalRefreshTimer = null;
+function flowReviewScheduleOperationalRefresh() {
+  clearTimeout(flowReviewOperationalRefreshTimer);
+  flowReviewOperationalRefreshTimer = setTimeout(() => {
+    flowReviewRealtimeQueue = flowReviewRealtimeQueue
+      .then(() => flowReviewRefreshPriorityData())
+      .catch((error) =>
+        console.error("FlowReview operational refresh:", error),
+      );
+  }, 180);
+}
+window.addEventListener(
+  "improov:renderUpdated",
+  flowReviewScheduleOperationalRefresh,
+);
+window.addEventListener(
+  "improov:posProducaoUpdated",
+  flowReviewScheduleOperationalRefresh,
+);
 
 document.addEventListener("DOMContentLoaded", () => {
   if (window.improovUploadWS?.connect) {

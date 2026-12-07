@@ -45,7 +45,7 @@
       search: "",
       quick: "all",
       day: "",
-      sort: "deadline",
+      sort: "recent",
       ...saved,
       view: ["operational", "kanban", "calendar"].includes(storedView)
         ? storedView

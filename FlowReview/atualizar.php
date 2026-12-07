@@ -1,5 +1,6 @@
 <?php
 
+$flowReviewStartedAt = hrtime(true);
 require_once __DIR__ . '/../config/session_bootstrap.php';
 
 include_once __DIR__ . '/../conexao.php'; // Conexão com o banco de dados
@@ -8,6 +9,7 @@ require_once __DIR__ . '/pdf_approval_helpers.php';
 require_once __DIR__ . '/../helpers/flow_review_eligibility_helper.php';
 require_once __DIR__ . '/../helpers/unidade_trabalho_helper.php';
 require_once __DIR__ . '/../helpers/flow_review_prioridade_helper.php';
+require_once __DIR__ . '/../helpers/flow_review_pending_helper.php';
 
 // Verifique se o usuário está autenticado
 if (!isset($_SESSION['logado']) || $_SESSION['logado'] !== true) {
@@ -17,6 +19,11 @@ if (!isset($_SESSION['logado']) || $_SESSION['logado'] !== true) {
 
 $idusuario = $_SESSION['idusuario'];
 $idcolaborador = $_SESSION['idcolaborador'];
+// This endpoint only reads session data. Do not serialize mentions/KPI requests
+// behind the database work for the task snapshot.
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 $flowReviewHoldApprovalBlock = flow_review_hold_approval_block_sql('f');
 
 try {
@@ -485,7 +492,7 @@ try {
     // by checking if the corresponding primary (Caderno=1, Modelagem=2) is "Finalizado"
     // for the same imagem_id and colaborador_id, and the pair is not explicitly separated.
     $pairMap = [
-      8 => ['primary_id' => 1, 'primary_nome' => 'Caderno', 'par_tipo' => 'caderno_filtro']
+        8 => ['primary_id' => 1, 'primary_nome' => 'Caderno', 'par_tipo' => 'caderno_filtro']
     ];
 
     $imagemIdsSec = [];
@@ -792,8 +799,8 @@ try {
             $isAnimacaoTask = (($t['tipo_tarefa'] ?? 'imagem') === 'animacao');
             $t['sla_limite_horas'] = $slaLimites[$funcaoId] ?? null;
             $t['sla_inicio']       = ($t['status'] === 'Em aprovação')
-              ? ($isAnimacaoTask ? ($slaIniciosAnimacao[$fimId] ?? null) : ($slaIniciosImagem[$fimId] ?? null))
-              : null;
+                ? ($isAnimacaoTask ? ($slaIniciosAnimacao[$fimId] ?? null) : ($slaIniciosImagem[$fimId] ?? null))
+                : null;
         }
         unset($t);
     }
@@ -802,7 +809,20 @@ try {
     // Sinais automáticos apenas para tarefas realmente aguardando aprovação.
     // A ordem visual atual permanece a mesma; a fila recomendada é calculável
     // pelo helper, mas não é aplicada neste endpoint.
-    flow_review_prioridade_enriquecer($conn, $tarefas);
+    $avaliacoesRequisitos = [];
+    $flowReviewPriorityStartedAt = hrtime(true);
+    flow_review_prioridade_enriquecer($conn, $tarefas, $avaliacoesRequisitos);
+    $flowReviewPendingStartedAt = hrtime(true);
+    flow_review_pending_enrich($conn, $tarefas, $avaliacoesRequisitos);
+    $flowReviewFinishedAt = hrtime(true);
+    // Expose timings only, so production measurements can locate slow stages without logging task data.
+    header(sprintf(
+        'Server-Timing: base;dur=%.2F, priority;dur=%.2F, pending;dur=%.2F, total;dur=%.2F',
+        ($flowReviewPriorityStartedAt - $flowReviewStartedAt) / 1e6,
+        ($flowReviewPendingStartedAt - $flowReviewPriorityStartedAt) / 1e6,
+        ($flowReviewFinishedAt - $flowReviewPendingStartedAt) / 1e6,
+        ($flowReviewFinishedAt - $flowReviewStartedAt) / 1e6
+    ));
 
     // Retornar os resultados no formato JSON
     $serverNow = (new DateTime('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');

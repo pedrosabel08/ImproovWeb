@@ -5,6 +5,8 @@ require_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/planned_function_helpers.php';
 require_once __DIR__ . '/../helpers/pendencias_operacionais_helper.php';
 require_once __DIR__ . '/../helpers/unidade_trabalho_helper.php';
+require_once __DIR__ . '/../helpers/imagem_scope_order.php';
+$scopeOrder = flow_imagem_scope_order_sql('ico');
 
 header('Content-Type: application/json');
 
@@ -303,7 +305,7 @@ $sqlImagens = "SELECT
     LEFT JOIN imagens_cliente_obra principal ON principal.idimagens_cliente_obra = ico.imagem_principal_id
     WHERE ico.obra_id = ?
     GROUP BY ico.idimagens_cliente_obra
-    ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), ico.idimagens_cliente_obra
+    ORDER BY FIELD(ico.tipo_imagem, 'Fachada', 'Imagem Interna', 'Unidade', 'Imagem Externa', 'Planta Humanizada'), $scopeOrder
 ";
 
 $stmtImagens = $conn->prepare($sqlImagens);

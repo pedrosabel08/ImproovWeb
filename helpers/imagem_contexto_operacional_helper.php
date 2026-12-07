@@ -14,14 +14,16 @@ function flow_imagem_contexto_operacional_montar(array $imagem, array $tarefas, 
         'hoje' => (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d'),
         'imagem' => $imagem,
         'etapas' => [],
-        'etapas_ativas' => [], 'etapas_concluidas' => [],
-        'etapas_pendentes' => [], 'etapas_bloqueadas' => [],
+        'etapas_ativas' => [],
+        'etapas_concluidas' => [],
+        'etapas_pendentes' => [],
+        'etapas_bloqueadas' => [],
         'etapas_nao_operacionais' => [],
         'avisos' => [],
     ];
     $result['imagem']['atualizado_em'] = $imagem['atualizado_em'] ?? null;
     $ordemOperacional = flow_tarefa_ordem_funcoes_operacionais();
-    $temPlano = (bool) array_filter($tarefas, static fn (array $t): bool => !empty($planejamentos[(int) $t['idfuncao_imagem']]['planejamento_disponivel']));
+    $temPlano = (bool) array_filter($tarefas, static fn(array $t): bool => !empty($planejamentos[(int) $t['idfuncao_imagem']]['planejamento_disponivel']));
     $porFuncao = [];
     foreach ($tarefas as $tarefa) {
         if ((int) ($tarefa['imagem_id'] ?? 0) !== (int) $imagem['id']) {
@@ -84,7 +86,8 @@ function flow_imagem_contexto_operacional_montar(array $imagem, array $tarefas, 
             'execucao_individual' => $resumo,
             'requisitos_inicio' => $avaliacao,
             'contexto_planejamento' => [
-                'escopo' => 'ENTREGA', 'disponivel' => $planejado,
+                'escopo' => 'ENTREGA',
+                'disponivel' => $planejado,
                 'etapa_codigo' => $planejado ? ($plan['etapa_codigo'] ?? null) : null,
                 'etapa_nome' => $planejado ? ($plan['etapa_nome'] ?? null) : null,
                 'versao_id' => $planejado ? ($plan['versao_id'] ?? null) : null,
@@ -113,7 +116,7 @@ function flow_imagem_contexto_operacional_montar(array $imagem, array $tarefas, 
         $porFuncao[$funcao][] = $id;
         $result['etapas'][] = $stage;
     }
-    usort($result['etapas'], static fn (array $a, array $b): int => ($a['ordem'] <=> $b['ordem']) ?: ($a['funcao_imagem_id'] <=> $b['funcao_imagem_id']));
+    usort($result['etapas'], static fn(array $a, array $b): int => ($a['ordem'] <=> $b['ordem']) ?: ($a['funcao_imagem_id'] <=> $b['funcao_imagem_id']));
     foreach ($porFuncao as $funcao => $ids) {
         if (count($ids) > 1) {
             $result['avisos'][] = ['codigo' => 'FUNCAO_COM_MULTIPLOS_REGISTROS', 'funcao_id' => $funcao, 'funcao_imagem_ids' => $ids];
@@ -128,10 +131,15 @@ function flow_imagem_contexto_operacional_montar(array $imagem, array $tarefas, 
     return $result;
 }
 
-/** Caller must authorize obra/imagem before exposing these data through an HTTP endpoint. */
-function flow_imagens_contextos_operacionais_lote(mysqli $conn, array $imagemIds): array
+/**
+ * Caller must authorize obra/imagem before exposing these data through an HTTP endpoint.
+ * Read projections may omit presentation-only planning/flow, reuse requirement evaluations
+ * from the same request and return loaded logs to avoid a second history query.
+ * Defaults preserve the complete context used by the existing consumers.
+ */
+function flow_imagens_contextos_operacionais_lote(mysqli $conn, array $imagemIds, array $opcoes = []): array
 {
-    $ids = array_values(array_unique(array_filter(array_map('intval', $imagemIds), static fn (int $id): bool => $id > 0)));
+    $ids = array_values(array_unique(array_filter(array_map('intval', $imagemIds), static fn(int $id): bool => $id > 0)));
     if (!$ids) {
         return [];
     }
@@ -159,15 +167,21 @@ function flow_imagens_contextos_operacionais_lote(mysqli $conn, array $imagemIds
     }
     unset($tarefa);
     $logs = $tarefas ? flow_execucao_carregar_logs($conn, $tarefas) : [];
-    $plans = flow_tarefa_contextos_planejamento_lote($conn, $tarefas);
+    $plans = ($opcoes['incluir_planejamento'] ?? true)
+        ? flow_tarefa_contextos_planejamento_lote($conn, $tarefas) : [];
     $taskIds = array_column($tarefas, 'idfuncao_imagem');
-    motor_requisitos_preparar_lote($conn, $taskIds);
     $requirements = [];
-    foreach ($taskIds as $id) {
-        $requirements[$id] = motor_requisitos_avaliar_funcao_imagem($conn, $id);
+    if ($opcoes['avaliar_requisitos'] ?? true) {
+        $precalculados = (array) ($opcoes['requisitos_precalculados'] ?? []);
+        $novosIds = array_values(array_diff($taskIds, array_keys($precalculados)));
+        motor_requisitos_preparar_lote($conn, $novosIds);
+        foreach ($taskIds as $id) {
+            $requirements[$id] = $precalculados[$id] ?? motor_requisitos_avaliar_funcao_imagem($conn, $id);
+        }
     }
     $cycles = flow_janela_ultimos_ciclos_lote($conn, $taskIds);
-    $fontesFluxo = flow_imagem_fluxo_fontes_lote($conn, $imagens);
+    $incluirFluxo = $opcoes['incluir_fluxo'] ?? true;
+    $fontesFluxo = $incluirFluxo ? flow_imagem_fluxo_fontes_lote($conn, $imagens) : [];
     $result = [];
     foreach ($imagens as $imagem) {
         foreach (['id', 'obra_id', 'subtipo_id', 'status_id', 'substatus_id'] as $key) {
@@ -175,7 +189,16 @@ function flow_imagens_contextos_operacionais_lote(mysqli $conn, array $imagemIds
         }
         $id = $imagem['id'];
         $result[$id] = flow_imagem_contexto_operacional_montar($imagem, $porImagem[$id] ?? [], $logs, $plans, $requirements, $cycles);
-        $result[$id]['fluxo'] = flow_imagem_fluxo_operacional_montar($result[$id], $fontesFluxo['previstas'][$id] ?? [], $fontesFluxo['planos'][$id] ?? null);
+        if ($incluirFluxo) {
+            $result[$id]['fluxo'] = flow_imagem_fluxo_operacional_montar($result[$id], $fontesFluxo['previstas'][$id] ?? [], $fontesFluxo['planos'][$id] ?? null);
+        }
+        if (!empty($opcoes['incluir_logs'])) {
+            $result[$id]['logs_operacionais'] = [];
+            foreach ($porImagem[$id] ?? [] as $tarefa) {
+                $taskId = $tarefa['idfuncao_imagem'];
+                if (isset($logs[$taskId])) $result[$id]['logs_operacionais'][$taskId] = $logs[$taskId];
+            }
+        }
     }
     return $result;
 }

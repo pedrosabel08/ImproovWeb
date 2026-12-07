@@ -4,8 +4,6 @@ $flowReviewStartedAt = hrtime(true);
 require_once __DIR__ . '/../config/session_bootstrap.php';
 
 include_once __DIR__ . '/../conexao.php'; // Conexão com o banco de dados
-require_once __DIR__ . '/approval_media_schema.php';
-require_once __DIR__ . '/pdf_approval_helpers.php';
 require_once __DIR__ . '/../helpers/flow_review_eligibility_helper.php';
 require_once __DIR__ . '/../helpers/unidade_trabalho_helper.php';
 require_once __DIR__ . '/../helpers/flow_review_prioridade_helper.php';
@@ -27,8 +25,9 @@ if (session_status() === PHP_SESSION_ACTIVE) {
 $flowReviewHoldApprovalBlock = flow_review_hold_approval_block_sql('f');
 
 try {
-    fr_approval_media_ensure_schema($conn);
-    pdf_approval_ensure_schema($conn);
+    motor_requisitos_iniciar_snapshot($conn);
+    // Schema and legacy media repairs are deployment migrations, never read work.
+    // Apply sql/2026-12-07_flow_review_schema.php before publishing this endpoint.
 
     // Construção da query com base no usuário
     if ($idusuario == 1 || $idusuario == 2) {
@@ -683,29 +682,10 @@ try {
 
     if (!empty($funcaoImagemIdsDirecao)) {
         $funcaoImagemIdsDirecao = array_unique($funcaoImagemIdsDirecao);
-        $inDir   = implode(',', array_fill(0, count($funcaoImagemIdsDirecao), '?'));
-        $typDir  = str_repeat('i', count($funcaoImagemIdsDirecao));
-
-        $stmtDir = $conn->prepare(
-            "SELECT DISTINCT h.funcao_imagem_id
-       FROM historico_aprovacoes h
-       WHERE h.funcao_imagem_id IN ($inDir)
-         AND h.status_novo = 'Aguardando Direção'
-         AND NOT EXISTS (
-             SELECT 1
-             FROM historico_aprovacoes h2
-             WHERE h2.funcao_imagem_id = h.funcao_imagem_id
-               AND h2.id > h.id
-         )"
-        );
-        $stmtDir->bind_param($typDir, ...$funcaoImagemIdsDirecao);
-        $stmtDir->execute();
-        $resDir = $stmtDir->get_result();
         $pendenteDirecaoIds = [];
-        while ($rowDir = $resDir->fetch_assoc()) {
-            $pendenteDirecaoIds[$rowDir['funcao_imagem_id']] = true;
+        foreach (flow_review_historicos_lote($conn, $funcaoImagemIdsDirecao) as $taskId => $history) {
+            if (($history['status_novo'] ?? null) === 'Aguardando Direção') $pendenteDirecaoIds[$taskId] = true;
         }
-        $stmtDir->close();
 
         $isDirecao = in_array((int)$idcolaborador, [21, 9, 31], true);
 
@@ -754,43 +734,11 @@ try {
         $slaIniciosImagem = [];
         $slaIniciosAnimacao = [];
         if (!empty($idsAprovacaoImagem)) {
-            $idsAprovacaoImagem = array_values(array_unique($idsAprovacaoImagem));
-            $inSla = implode(',', array_map('intval', $idsAprovacaoImagem));
-            $slaInicioRes = $conn->query(
-                "SELECT funcao_imagem_id, data_aprovacao
-         FROM historico_aprovacoes
-         WHERE funcao_imagem_id IN ($inSla)
-           AND status_novo = 'Em aprovação'
-         ORDER BY funcao_imagem_id ASC, data_aprovacao DESC"
-            );
-            if ($slaInicioRes) {
-                while ($slaRow = $slaInicioRes->fetch_assoc()) {
-                    $fid = (int)$slaRow['funcao_imagem_id'];
-                    if (!isset($slaIniciosImagem[$fid])) {
-                        $slaIniciosImagem[$fid] = $slaRow['data_aprovacao'];
-                    }
-                }
-            }
+            foreach (flow_review_historicos_lote($conn, $idsAprovacaoImagem) as $fid => $history) $slaIniciosImagem[$fid] = $history['sla_inicio'] ?? null;
         }
 
         if (!empty($idsAprovacaoAnimacao)) {
-            $idsAprovacaoAnimacao = array_values(array_unique($idsAprovacaoAnimacao));
-            $inSlaAnim = implode(',', array_map('intval', $idsAprovacaoAnimacao));
-            $slaInicioAnimRes = $conn->query(
-                "SELECT funcao_animacao_id, data_aprovacao
-         FROM historico_aprovacoes
-         WHERE funcao_animacao_id IN ($inSlaAnim)
-           AND status_novo = 'Em aprovação'
-         ORDER BY funcao_animacao_id ASC, data_aprovacao DESC"
-            );
-            if ($slaInicioAnimRes) {
-                while ($slaRow = $slaInicioAnimRes->fetch_assoc()) {
-                    $fid = (int)$slaRow['funcao_animacao_id'];
-                    if (!isset($slaIniciosAnimacao[$fid])) {
-                        $slaIniciosAnimacao[$fid] = $slaRow['data_aprovacao'];
-                    }
-                }
-            }
+            foreach (flow_review_historicos_lote($conn, $idsAprovacaoAnimacao, 'animacao') as $fid => $history) $slaIniciosAnimacao[$fid] = $history['sla_inicio'] ?? null;
         }
 
         foreach ($tarefas as &$t) {

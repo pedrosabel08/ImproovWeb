@@ -3,6 +3,30 @@
 /** Read-only classification for the Pendências view; never used by the approval queue. */
 require_once __DIR__ . '/imagem_contexto_operacional_helper.php';
 
+/** Keep chronological SLA evidence separate from the last event by ID. */
+function flow_review_historicos_lote(mysqli $conn, array $ids, string $tipo = 'imagem'): array
+{
+    if (!in_array($tipo, ['imagem', 'animacao'], true)) throw new InvalidArgumentException('Invalid review task type');
+    $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn($id) => $id > 0)));
+    $cache = &$GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['review_historicos'][$tipo];
+    if (!is_array($cache)) $cache = [];
+    $new = array_diff($ids, array_keys($cache));
+    if ($new) {
+        $field = 'funcao_' . $tipo . '_id';
+        $in = implode(',', $new);
+        $sql = "SELECT last_event.$field AS tarefa_id, h.status_anterior, h.status_novo, h.data_aprovacao AS data,
+                       last_event.sla_inicio
+                  FROM (SELECT $field, MAX(id) AS ultimo_id,
+                               MAX(CASE WHEN status_novo='Em aprovação' THEN data_aprovacao END) AS sla_inicio
+                          FROM historico_aprovacoes WHERE $field IN ($in) GROUP BY $field) last_event
+                  JOIN historico_aprovacoes h ON h.id=last_event.ultimo_id";
+        $result = $conn->query($sql);
+        foreach ($new as $id) $cache[$id] = null;
+        while ($row = $result->fetch_assoc()) $cache[(int) $row['tarefa_id']] = $row;
+    }
+    return array_intersect_key($cache, array_fill_keys($ids, true));
+}
+
 function flow_review_pending_time(?string $value): ?int
 {
     if (!$value || str_starts_with($value, '0000-')) return null;
@@ -203,13 +227,23 @@ function flow_review_pending_enrich(mysqli $conn, array &$tasks, array $avaliaco
             // Resubmission may keep the same task status. Its explicit Review event is
             // evidence of the current round, unlike a deadline-only/no-op task update.
             $taskSql = implode(',', array_map('intval', array_column($allTasks, 'tarefa_id')));
-            $reviews = $conn->query("SELECT h.funcao_imagem_id, h.status_anterior, h.status_novo, h.data_aprovacao AS data
+            $snapshot = !empty($GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['snapshot']);
+            if ($snapshot) {
+                $reviewRows = array_filter(flow_review_historicos_lote($conn, array_column($allTasks, 'tarefa_id')));
+            } else {
+                $reviews = $conn->query("SELECT h.funcao_imagem_id, h.status_anterior, h.status_novo, h.data_aprovacao AS data
                 FROM historico_aprovacoes h
                 JOIN (SELECT funcao_imagem_id, MAX(id) AS id
                       FROM historico_aprovacoes WHERE funcao_imagem_id IN ($taskSql)
                       GROUP BY funcao_imagem_id) latest ON latest.id = h.id");
-            while ($review = $reviews->fetch_assoc()) {
-                $id = (int) $review['funcao_imagem_id'];
+                $reviewRows = [];
+                while ($review = $reviews->fetch_assoc()) $reviewRows[] = $review;
+            }
+            foreach ($reviewRows as $review) {
+                $id = (int) ($review['funcao_imagem_id'] ?? $review['tarefa_id']);
+                // Keep the evidence shape used by the classifier unchanged.
+                unset($review['tarefa_id'], $review['sla_inicio']);
+                $review['funcao_imagem_id'] = (string) $id;
                 $logs[$id][] = $review + ['review_event' => true];
                 usort($logs[$id], static fn($a, $b) => strcmp($a['data'], $b['data']) ?: (($a['idlog'] ?? PHP_INT_MAX) <=> ($b['idlog'] ?? PHP_INT_MAX)));
             }

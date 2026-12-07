@@ -186,17 +186,24 @@ function flow_review_prioridade_enriquecer(mysqli $conn, array &$tarefas, array 
     $idSql = implode(',', $ids);
     $imagemSql = implode(',', $imagemIds);
 
+    $inicioSql = "SELECT funcao_imagem_id, MAX(data_aprovacao) AS inicio_rodada FROM historico_aprovacoes WHERE status_novo='Em aprovação' AND funcao_imagem_id IN ($idSql) GROUP BY funcao_imagem_id";
+    if (!empty($GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['snapshot']) && function_exists('flow_review_historicos_lote')) {
+        $history = flow_review_historicos_lote($conn, $ids);
+        $parts = [];
+        foreach ($ids as $id) {
+            $start = $history[$id]['sla_inicio'] ?? null;
+            $value = $start === null ? 'NULL' : "CAST('" . $conn->real_escape_string($start) . "' AS DATETIME)";
+            $parts[] = "SELECT $id AS funcao_imagem_id, $value AS inicio_rodada";
+        }
+        $inicioSql = implode(' UNION ALL ', $parts);
+    }
     $sqlTempo = "SELECT fi.idfuncao_imagem, inicio.inicio_rodada,
                        TIMESTAMPDIFF(MINUTE, inicio.inicio_rodada, NOW()) AS espera_minutos,
                        sf.limite_horas AS sla_horas, i.tipo_imagem
                   FROM funcao_imagem fi
                   JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = fi.imagem_id
              LEFT JOIN (
-                       SELECT funcao_imagem_id, MAX(data_aprovacao) AS inicio_rodada
-                         FROM historico_aprovacoes
-                        WHERE status_novo = 'Em aprovação'
-                          AND funcao_imagem_id IN ($idSql)
-                        GROUP BY funcao_imagem_id
+                       $inicioSql
                        ) inicio ON inicio.funcao_imagem_id = fi.idfuncao_imagem
              LEFT JOIN sla_funcao sf ON sf.funcao_id = fi.funcao_id
                  WHERE fi.idfuncao_imagem IN ($idSql)";

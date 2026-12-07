@@ -1213,8 +1213,8 @@ function flowReviewRenderTaskPriority(task) {
     : "false";
 }
 
-async function flowReviewRefreshPriorityData() {
-  await refreshFlowReviewTaskSnapshot();
+async function flowReviewRefreshPriorityData(options = { invalidate: true }) {
+  await refreshFlowReviewTaskSnapshot(options);
   const queueContext = flowReviewQueueContext;
   const activeTask = dadosTarefas.find(
     (task) => String(task.idfuncao_imagem) === String(funcaoImagemId),
@@ -1309,19 +1309,7 @@ function flowReviewStartHomeLoading() {
 async function fetchObrasETarefas() {
   flowReviewStartHomeLoading();
   try {
-    const response = await fetch(`atualizar.php`);
-    if (!response.ok) throw new Error("Erro ao buscar tarefas");
-
-    const responseData = await response.json();
-    dadosTarefas = responseData.tarefas ?? responseData;
-
-    // Calcula offset entre horário do servidor (Brasília) e relógio local
-    if (responseData.server_now) {
-      const serverDate = new Date(
-        responseData.server_now.replace(" ", "T") + "-03:00",
-      );
-      _serverTimeOffset = serverDate.getTime() - Date.now();
-    }
+    await refreshFlowReviewTaskSnapshot();
 
     todasAsObras = new Set(dadosTarefas.map((t) => t.nomenclatura));
     todosOsColaboradores = new Set(dadosTarefas.map((t) => t.nome_colaborador));
@@ -9256,10 +9244,46 @@ function flowReviewEventBelongsToView(payload, scope) {
   return flowReviewSameId(payload.obra_id, scope.obraId);
 }
 
-async function refreshFlowReviewTaskSnapshot() {
+// Shared snapshot transport. A generation represents data invalidated by an action/event.
+let flowReviewSnapshotInFlight = null;
+let flowReviewSnapshotGeneration = 0;
+let flowReviewSnapshotAppliedGeneration = -1;
+
+function flowReviewInvalidateSnapshot() {
+  return ++flowReviewSnapshotGeneration;
+}
+
+function refreshFlowReviewTaskSnapshot({
+  invalidate = false,
+  minimumVersion = null,
+} = {}) {
+  if (invalidate) flowReviewInvalidateSnapshot();
+  if (flowReviewSnapshotInFlight) return flowReviewSnapshotInFlight;
+  if (
+    minimumVersion !== null &&
+    flowReviewSnapshotAppliedGeneration >= minimumVersion
+  ) {
+    return Promise.resolve();
+  }
+  flowReviewSnapshotInFlight = (async () => {
+    do {
+      const generation = flowReviewSnapshotGeneration;
+      await flowReviewLoadSnapshotGeneration(generation);
+    } while (
+      flowReviewSnapshotAppliedGeneration < flowReviewSnapshotGeneration
+    );
+  })().finally(() => {
+    flowReviewSnapshotInFlight = null;
+  });
+  return flowReviewSnapshotInFlight;
+}
+
+async function flowReviewLoadSnapshotGeneration(generation) {
   const response = await fetch("atualizar.php", { cache: "no-store" });
   if (!response.ok) throw new Error("Erro ao atualizar tarefas do FlowReview");
   const responseData = await response.json();
+  // A mutation/event arrived after this request started: fetch again before publishing.
+  if (generation !== flowReviewSnapshotGeneration) return;
   dadosTarefas = responseData.tarefas ?? responseData;
   todasAsObras = new Set(dadosTarefas.map((task) => task.nomenclatura));
   todosOsColaboradores = new Set(
@@ -9274,6 +9298,7 @@ async function refreshFlowReviewTaskSnapshot() {
     );
     _serverTimeOffset = serverDate.getTime() - Date.now();
   }
+  flowReviewSnapshotAppliedGeneration = generation;
 }
 
 function refreshFlowReviewVisibleTaskList(scope) {
@@ -9351,7 +9376,7 @@ function showFlowReviewRealtimeIndicator(payload) {
   }, 8000);
 }
 
-async function handleFlowReviewRealtimeEvent(payload) {
+async function handleFlowReviewRealtimeEvent(payload, snapshotVersion = null) {
   if (!payload?.event) return;
   const eventId = payload.event_id || `${payload.event}:${payload.ts || ""}`;
   if (flowReviewRealtimeSeen.has(eventId)) return;
@@ -9360,45 +9385,68 @@ async function handleFlowReviewRealtimeEvent(payload) {
     flowReviewRealtimeSeen.delete(flowReviewRealtimeSeen.values().next().value);
   }
 
-  const scope = getFlowReviewRealtimeScope();
-  if (!flowReviewEventBelongsToView(payload, scope)) return;
+  try {
+    const scope = getFlowReviewRealtimeScope();
+    if (!flowReviewEventBelongsToView(payload, scope)) return;
 
-  if (String(payload.event).startsWith("comment.")) {
-    await refreshFlowReviewCommentsFromEvent(payload);
-    return;
-  }
-
-  const isApproval = String(payload.event).startsWith("approval.");
-  const isMedia = String(payload.event).startsWith("media.");
-  const isFlowBlock = String(payload.event).startsWith("flow_block.");
-  if (!isApproval && !isMedia && !isFlowBlock) return;
-
-  await refreshFlowReviewTaskSnapshot();
-  if (scope.taskOpen && scope.funcaoId) {
-    const viewState = captureFlowReviewViewState();
-    // Atualiza a navegação sem fechar a imagem que está sendo revisada.
-    if (scope.obraNome) {
-      const queueContext = flowReviewQueueContext;
-      filtrarTarefasPorObra(scope.obraNome);
-      flowReviewQueueContext = queueContext;
+    if (String(payload.event).startsWith("comment.")) {
+      await refreshFlowReviewCommentsFromEvent(payload);
+      return;
     }
-    await historyAJAX(scope.funcaoId, scope.tipoTarefa, {
-      preserveView: true,
-      realtime: true,
-      viewState,
-    });
-  } else {
-    refreshFlowReviewVisibleTaskList(scope);
-  }
 
-  if (payload.event === "media.created") {
-    showFlowReviewRealtimeIndicator(payload);
+    const isApproval = String(payload.event).startsWith("approval.");
+    const isMedia = String(payload.event).startsWith("media.");
+    const isFlowBlock = String(payload.event).startsWith("flow_block.");
+    if (!isApproval && !isMedia && !isFlowBlock) return;
+
+    await refreshFlowReviewTaskSnapshot({ minimumVersion: snapshotVersion });
+    if (scope.taskOpen && scope.funcaoId) {
+      const viewState = captureFlowReviewViewState();
+      // Atualiza a navegação sem fechar a imagem que está sendo revisada.
+      if (scope.obraNome) {
+        const queueContext = flowReviewQueueContext;
+        filtrarTarefasPorObra(scope.obraNome);
+        flowReviewQueueContext = queueContext;
+      }
+      await historyAJAX(scope.funcaoId, scope.tipoTarefa, {
+        preserveView: true,
+        realtime: true,
+        viewState,
+      });
+    } else {
+      refreshFlowReviewVisibleTaskList(scope);
+    }
+
+    if (payload.event === "media.created") {
+      showFlowReviewRealtimeIndicator(payload);
+    }
+  } catch (error) {
+    flowReviewRealtimeSeen.delete(eventId);
+    throw error;
   }
 }
 
+const flowReviewRealtimeSnapshotVersions = new Map();
+function flowReviewMarkRealtimeSnapshot(payload) {
+  if (!/^(approval|media|flow_block)\./.test(payload?.event || "")) return null;
+  if (!flowReviewEventBelongsToView(payload, getFlowReviewRealtimeScope()))
+    return null;
+  const id = payload.event_id || `${payload.event}:${payload.ts || ""}`;
+  if (flowReviewRealtimeSnapshotVersions.has(id))
+    return flowReviewRealtimeSnapshotVersions.get(id);
+  const version = flowReviewInvalidateSnapshot();
+  flowReviewRealtimeSnapshotVersions.set(id, version);
+  if (flowReviewRealtimeSnapshotVersions.size > 200)
+    flowReviewRealtimeSnapshotVersions.delete(
+      flowReviewRealtimeSnapshotVersions.keys().next().value,
+    );
+  return version;
+}
+
 window.addEventListener("improov:flowReviewUpdated", (event) => {
+  const version = flowReviewMarkRealtimeSnapshot(event.detail);
   flowReviewRealtimeQueue = flowReviewRealtimeQueue
-    .then(() => handleFlowReviewRealtimeEvent(event.detail))
+    .then(() => handleFlowReviewRealtimeEvent(event.detail, version))
     .catch((error) => console.error("FlowReview realtime:", error));
 });
 
@@ -9408,13 +9456,10 @@ window.addEventListener("improov:funcaoAtualizada", (event) => {
     flowReviewScheduleOperationalRefresh();
     return;
   }
+  const reviewEvent = { ...payload, event: "flow_block.updated" };
+  const version = flowReviewMarkRealtimeSnapshot(reviewEvent);
   flowReviewRealtimeQueue = flowReviewRealtimeQueue
-    .then(() =>
-      handleFlowReviewRealtimeEvent({
-        ...payload,
-        event: "flow_block.updated",
-      }),
-    )
+    .then(() => handleFlowReviewRealtimeEvent(reviewEvent, version))
     .catch((error) => console.error("FlowReview realtime:", error));
 });
 
@@ -9422,10 +9467,11 @@ window.addEventListener("improov:funcaoAtualizada", (event) => {
 // Coalesce bursts; fetch the same authorized snapshot with freshly classified pending tasks.
 let flowReviewOperationalRefreshTimer = null;
 function flowReviewScheduleOperationalRefresh() {
+  const version = flowReviewInvalidateSnapshot();
   clearTimeout(flowReviewOperationalRefreshTimer);
   flowReviewOperationalRefreshTimer = setTimeout(() => {
     flowReviewRealtimeQueue = flowReviewRealtimeQueue
-      .then(() => flowReviewRefreshPriorityData())
+      .then(() => flowReviewRefreshPriorityData({ minimumVersion: version }))
       .catch((error) =>
         console.error("FlowReview operational refresh:", error),
       );

@@ -220,6 +220,15 @@ class RenderEF(NasSubmission):
                 "submissao_iniciada_em = COALESCE(submissao_iniciada_em, NOW())"
             )
         with self.db.transaction() as cursor:
+            if (
+                stage == "SUBMETENDO"
+                and not request.get("novo_job_id")
+                and not request.get("submissao_iniciada_em")
+                and request.get("origem") == "NAS"
+            ):
+                from deadline_ef_lifecycle import validate_current_source
+
+                validate_current_source(cursor, request)
             cursor.execute(
                 f"UPDATE render_ef_solicitacoes SET {', '.join(sets)} WHERE id = %s AND worker_id = %s",
                 (

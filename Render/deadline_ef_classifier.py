@@ -15,7 +15,7 @@ from deadline_ef_identity import (
     IdentityError,
     latest_max,
     current_renders,
-    approved_version_renders,
+    select_approved_render,
     verify_scene,
 )
 
@@ -39,6 +39,7 @@ def classify_image(
     files=None,
     file_check=check_outputs,
     scene_check=None,
+    captures=None,
 ):
     """Pure decision apart from injected read-only output validation."""
     result = {
@@ -49,22 +50,16 @@ def classify_image(
         "warnings": [],
     }
     try:
+        if str(image.get("tipo_imagem", "")).strip().casefold() == "planta humanizada":
+            result.update(
+                decision="NAO_APLICAVEL",
+                reason="Planta Humanizada não utiliza a preparação automática.",
+            )
+            return result
         if str(image.get("nome_status", "")).strip().upper() != "EF":
             raise ValueError("A imagem não está mais em EF.")
-        approved = approved_version_renders(renders)
-        # EF completions may coexist with the approved source; explicit provenance wins.
-        origin_ids = {
-            r["render_origem_id"] for r in requests if r.get("origem_tentativa_id")
-        }
-        referenced = [r for r in approved if r["idrender_alta"] in origin_ids]
-        if len(approved) != 1:
-            if len(referenced) != 1:
-                raise IdentityError(
-                    "AMBIGUIDADE_VERSAO_APROVADA",
-                    "Há múltiplos renders aprovados da mesma revisão; a origem exige conferência.",
-                )
-            approved = referenced
-        render = approved[0]
+        render = select_approved_render(renders, attempts, requests)
+        result["revision"] = render.get("stage_name")
         try:
             attempt = select_approved_attempt(render, attempts)
         except RuntimeError as error:
@@ -105,6 +100,25 @@ def classify_image(
             result["warnings"].append(
                 "Origem legada única; vínculo persistente ainda não regularizado."
             )
+        # Reconcile actual EF work before requiring configuration of the smaller
+        # original. A missing original snapshot cannot keep obsolete blockers alive.
+        from deadline_ef_lifecycle import equivalent_render
+
+        existing = equivalent_render(
+            image,
+            render,
+            attempt,
+            renders,
+            attempts,
+            snapshots,
+            requests,
+            files,
+            file_check,
+            scene_check,
+        )
+        if existing:
+            result.update(existing)
+            return result
         rows = [
             s
             for s in snapshots
@@ -112,10 +126,48 @@ def classify_image(
             and s["deadline_job_id"] == attempt["deadline_job_id"]
             and s["imagem_id"] == image["imagem_id"]
         ]
-        if len(rows) != 1:
+        capture = next(
+            (
+                c
+                for c in (captures or [])
+                if c["tentativa_id"] == attempt["id"]
+                and c["deadline_job_id"] == attempt["deadline_job_id"]
+            ),
+            None,
+        )
+        if capture:
+            result["capture"] = {
+                k: str(capture.get(k) or "") if k == "disponivel_em" else capture.get(k)
+                for k in ("estado", "tentativas", "ultimo_erro", "disponivel_em")
+            }
+        if len(rows) > 1:
             raise IdentityError(
+                "SNAPSHOT_AMBIGUO",
+                "Mais de um snapshot corresponde à tentativa aprovada.",
+            )
+        if not rows:
+            code, reason = (
                 "SNAPSHOT_INDISPONIVEL",
-                "Snapshot da tentativa aprovada ausente ou ambíguo.",
+                "Não há snapshot da tentativa aprovada nem captura registrada.",
+            )
+            if capture and capture["estado"] in {"PENDENTE", "CAPTURANDO"}:
+                code, reason = (
+                    "CAPTURA_PENDENTE",
+                    "Captura das configurações originais em andamento.",
+                )
+            elif capture and capture["estado"] == "ERRO":
+                code, reason = (
+                    "CAPTURA_ERRO",
+                    capture.get("ultimo_erro") or "A captura das configurações falhou.",
+                )
+            elif capture and capture["estado"] == "CONCLUIDO":
+                code, reason = (
+                    "SNAPSHOT_INSUFICIENTE",
+                    "Captura concluída sem snapshot correspondente à origem aprovada.",
+                )
+            raise IdentityError(
+                code,
+                reason,
             )
         row = rows[0]
         result["snapshot_id"] = row["id"]
@@ -355,6 +407,9 @@ def classify_delivery(dataset, *, file_check=check_outputs):
         }
         if "files" in dataset:
             rows["files"] = [f for f in dataset["files"] if f["imagem_id"] == image_id]
+        rows["captures"] = [
+            c for c in dataset.get("captures", []) if c["imagem_id"] == image_id
+        ]
         results.append(classify_image(image, **rows, file_check=file_check))
     return {
         "delivery": dataset["delivery"],

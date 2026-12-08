@@ -4,6 +4,9 @@ require_once __DIR__.'/../config/session_bootstrap.php';
 require_once __DIR__.'/../conexao.php';
 require_once __DIR__.'/render_ef_helpers.php';
 require_once __DIR__.'/render_approval.php';
+require_once __DIR__.'/render_ef_preparation_actions.php';
+require_once __DIR__.'/render_ef_preparation_messages.php';
+require_once __DIR__.'/render_ef_preparation_coverage.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 try {
@@ -26,45 +29,60 @@ try {
         echo json_encode(['status' => 'sucesso','schema_ready' => false,'items' => []]);
         exit;
     }
+    $lifecycleReady = (bool)render_ef_rows($conn, "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='render_ef_preparacoes' AND COLUMN_NAME='versao_sha256'");
+    if (!$post && ($_GET['action'] ?? '') === 'coverage') {
+        echo json_encode(render_ef_preparation_coverage($conn, $session, (int)($_GET['before'] ?? 0), (int)($_GET['delivery_id'] ?? 0)), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+    }
+    $discarded = ($_GET['view'] ?? $_POST['view'] ?? '') === 'discarded' || ($_POST['action'] ?? '') === 'restore';
+    $stateFilter = $discarded ? "p.estado='DESCARTADO'" : "p.estado NOT IN ('INVALIDADO','CANCELADO','DISPENSADO','DESCARTADO','ENVIADO','NAO_APLICAVEL','RENDER_EXISTENTE')";
+    $eligibility = "EXISTS(SELECT 1 FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id JOIN status_imagem s ON s.idstatus=e.status_id
+        WHERE ei.imagem_id=p.imagem_id AND ei.id=p.entrega_item_id AND e.id=p.entrega_id AND e.obra_id=i.obra_id AND UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%')";
+    $activeFilter = $discarded ? '1=1' : $eligibility;
     $rows = render_ef_rows($conn, "SELECT p.*,i.imagem_nome,i.obra_id,o.nomenclatura,r.status request_status,r.plano_json,r.render_origem_id,r.confirmado_em,r.novo_job_id,r.submissao_iniciada_em,r.mensagem request_message,
+      ($eligibility) eligible,
       COALESCE(src.responsavel_id,0) responsavel_id
       FROM render_ef_preparacoes p JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=p.imagem_id
       JOIN obra o ON o.idobra=i.obra_id LEFT JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id
       LEFT JOIN render_alta src ON src.idrender_alta=r.render_origem_id
-      WHERE p.estado NOT IN ('INVALIDADO','CANCELADO','DISPENSADO')
+      WHERE $stateFilter
+      AND (p.estado='DESCARTADO' OR r.id IS NULL OR r.status<>'CANCELADO' OR p.reprocessar=1)
       AND LOWER(TRIM(COALESCE(i.tipo_imagem,''))) <> 'planta humanizada'
-      AND (r.id IS NULL OR (r.confirmado_em IS NULL AND r.novo_job_id IS NULL AND r.submissao_iniciada_em IS NULL AND r.status NOT IN ('CANCELADO','CONCLUIDO')))
-      AND EXISTS(SELECT 1 FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id JOIN status_imagem s ON s.idstatus=e.status_id
-        WHERE ei.imagem_id=p.imagem_id AND e.obra_id=i.obra_id AND UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%')
+      AND (r.id IS NULL OR r.novo_job_id IS NULL OR r.render_ef_id IS NULL OR r.status<>'CONCLUIDO')
+      AND $activeFilter
       AND o.status_obra=0 ORDER BY p.entrega_id,p.id");
     $visible = [];
     foreach ($rows as $row) {
         if (!render_ef_authorized($conn, $session, $row)) {
             continue;
         }
-        $link = render_ef_rows($conn, "SELECT e.id entrega_id,ei.id entrega_item_id FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id
-            JOIN status_imagem s ON s.idstatus=e.status_id WHERE ei.imagem_id=? AND e.obra_id=? AND UPPER(s.nome_status)='EF'
-            AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%'
-            ORDER BY (e.id=?) DESC,e.id,ei.id LIMIT 1", 'iii', [(int)$row['imagem_id'],(int)$row['obra_id'],(int)$row['entrega_id']])[0] ?? null;
-        if (!$link) {
-            continue;
-        }
-        $row['entrega_id'] = $link['entrega_id'];
-        $row['entrega_item_id'] = $link['entrega_item_id'];
         $plan = json_decode($row['plano_json'] ?? '{}', true) ?: [];
         $row['plan_hash'] = hash('sha256', (string)$row['plano_json']);
         $row['resolution'] = isset($plan['width'],$plan['height']) ? $plan['width'].' × '.$plan['height'] : null;
-        if ($row['request_status'] === 'PRONTO' && empty($plan['blockers'])) {
+        if ($discarded) {
+            $row['estado'] = 'DESCARTADO';
+        } elseif ($row['submissao_iniciada_em'] || $row['novo_job_id'] || $row['request_status'] === 'RECONCILIAR') {
+            $row['estado'] = 'RECONCILIACAO';
+        } elseif ($row['confirmado_em']) {
+            $row['estado'] = 'AGUARDANDO_SUBMISSAO';
+        } elseif ($row['request_status'] === 'PRONTO' && empty($plan['blockers'])) {
             $row['estado'] = 'PRONTO';
         } elseif ($row['request_status'] === 'AGUARDANDO_MAX') {
             $row['estado'] = 'AGUARDANDO_MAX';
         } elseif (in_array($row['request_status'], ['ERRO','CONFIGURAR','ATENCAO'], true)) {
             $row['estado'] = 'IMPEDIMENTO';
-        } elseif ($row['request_status']) {
+        } elseif ($row['request_status'] && $row['request_status'] !== 'CANCELADO') {
             $row['estado'] = 'EM_PREPARACAO';
         }
-        $row['mensagem'] = $row['request_message'] ?: $row['mensagem'];
+        $row['operational_message'] = $row['request_message'];
         $row['evidence'] = json_decode($row['evidencia_json'] ?? '{}', true) ?: [];
+        $capture = !empty($row['evidence']['deadline_job_id']) ? (render_ef_rows($conn, 'SELECT estado,tentativas,ultimo_erro,disponivel_em FROM render_job_snapshot_capturas WHERE deadline_job_id=?', 's', [$row['evidence']['deadline_job_id']])[0] ?? null) : null;
+        $row['communication'] = render_ef_preparation_message($row, $capture);
+        $safe = !$row['confirmado_em'] && !$row['submissao_iniciada_em'] && !$row['novo_job_id'] && $row['request_status'] !== 'PROCESSANDO';
+        $row['can_discard'] = $lifecycleReady && $safe && !empty($row['versao_sha256']) && !$discarded;
+        $row['can_reprocess'] = $lifecycleReady && $safe && !$discarded && !(int)$row['reprocessar'];
+        $row['can_restore'] = $lifecycleReady && $safe && $discarded && (bool)$row['eligible'];
+        $row['audit'] = json_decode($row['auditoria_json'] ?? '[]', true) ?: [];
         if ((int)$row['reprocessar'] === 1) {
             $row['processing_message'] = 'Reprocessamento solicitado. Aguardando análise do worker.';
         }
@@ -105,13 +123,25 @@ try {
             }
         }
         if (!$row) {
-            http_response_code(403);
-            throw new RuntimeException('Preparação indisponível ou sem permissão.');
+            $row = render_ef_rows($conn, 'SELECT p.*,i.obra_id,COALESCE(src.responsavel_id,0) responsavel_id FROM render_ef_preparacoes p JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=p.imagem_id LEFT JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id LEFT JOIN render_alta src ON src.idrender_alta=r.render_origem_id WHERE p.id=?', 'i', [$id])[0] ?? null;
+            if (!$row || !render_ef_authorized($conn, $session, $row)) {
+                http_response_code(403);
+                throw new RuntimeException('Preparação indisponível ou sem permissão.');
+            }
         }
         $action = (string)($_POST['action'] ?? '');
         $conn->begin_transaction();
         render_ef_rows($conn, 'SELECT idimagens_cliente_obra FROM imagens_cliente_obra WHERE idimagens_cliente_obra=? FOR UPDATE', 'i', [(int)$row['imagem_id']]);
-        if ($action === 'resolve') {
+        if (in_array($action, ['discard','restore','reprocess','recover'], true)) {
+            if (!$lifecycleReady) {
+                throw new RuntimeException('Atualização do ciclo de vida pendente.');
+            }
+            render_ef_preparation_action($conn, $session, $id, $action);
+        } elseif ($action === 'resolve') {
+            $fresh = render_ef_rows($conn, 'SELECT p.estado,r.status,r.confirmado_em,r.submissao_iniciada_em,r.novo_job_id FROM render_ef_preparacoes p LEFT JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id WHERE p.id=? FOR UPDATE', 'i', [$id])[0];
+            if ($fresh['estado'] !== 'IMPEDIMENTO' || $fresh['confirmado_em'] || $fresh['submissao_iniciada_em'] || $fresh['novo_job_id'] || $fresh['status'] === 'PROCESSANDO') {
+                throw new RuntimeException('A preparação mudou. Recarregue a fila.');
+            }
             $evidence = trim((string)($_POST['evidence'] ?? ''));
             $attemptId = (int)($_POST['attempt_id'] ?? 0);
             $roles = array_column(render_ef_rows($conn, 'SELECT c.nome FROM usuario_cargo uc JOIN cargo c ON c.id=uc.cargo_id WHERE uc.usuario_id=?', 'i', [(int)($session['idusuario'] ?? 0)]), 'nome');
@@ -130,18 +160,12 @@ try {
             deadline_flow_save_approval_pointer($conn, ['idrender_alta' => $attempt['render_id']], $attemptId);
             $audit = json_encode(['actor' => (int)$session['idcolaborador'],'evidence' => $evidence,'attempt_id' => $attemptId], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             render_ef_exec($conn, "UPDATE render_ef_preparacoes SET auditoria_json=JSON_ARRAY_APPEND(COALESCE(auditoria_json,'[]'),'$',JSON_EXTRACT(?,'$')),mensagem='Tentativa resolvida manualmente; aguardando reprocessamento.',reprocessar=1 WHERE id=?", 'si', [$audit,$id]);
-        } elseif ($action === 'reprocess') {
-            if ($row['solicitacao_id']) {
-                render_ef_exec($conn, "UPDATE render_ef_solicitacoes SET status='CANCELADO',mensagem='Reprocessamento explícito solicitado.' WHERE id=? AND confirmado_em IS NULL AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL AND status IN ('ERRO','PRONTO','AGUARDANDO_MAX','CONFIGURAR')", 'i', [(int)$row['solicitacao_id']]);
-                render_ef_audit($conn, (int)$row['solicitacao_id'], (int)$session['idcolaborador']);
-            }
-            render_ef_exec($conn, "UPDATE render_ef_preparacoes SET reprocessar=1 WHERE id=? AND reprocessar=0", 'i', [$id]);
         } else {
             throw new RuntimeException('Ação inválida.');
         }
         $conn->commit();
     }
-    echo json_encode(['status' => 'sucesso','schema_ready' => true,'items' => $visible], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    echo json_encode(['status' => 'sucesso','schema_ready' => true,'lifecycle_ready' => $lifecycleReady,'items' => $visible] + render_ef_preparation_runtime($conn), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {
     if (isset($conn)) {
         try {
@@ -152,5 +176,5 @@ try {
     if (http_response_code() < 400) {
         http_response_code(400);
     }
-    echo json_encode(['status' => 'erro','message' => $e->getMessage()],JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    echo json_encode(['status' => 'erro','message' => $e->getMessage()], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 }

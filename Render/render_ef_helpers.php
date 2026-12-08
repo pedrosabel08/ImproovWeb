@@ -89,7 +89,11 @@ function render_ef_approval_candidates(mysqli $conn, int $image, ?array $latest,
         LEFT JOIN render_job_snapshots s ON s.tentativa_id=rt.id AND s.imagem_id=rt.imagem_id AND s.deadline_job_id=rt.deadline_job_id
         WHERE rt.imagem_id=? AND r.status='Aprovado' AND r.excluido_em IS NULL AND rt.deadline_job_id IS NOT NULL
         AND (rt.status='APROVADA' OR rt.motivo_encerramento='APROVADA_NO_FLOW') ORDER BY rt.id", 'i', [$image]);
-    $revision = render_ef_revision($latest);
+    // Same business revision rule as approved_version_renders (never the upload name).
+    $stages = array_column(render_ef_rows($conn, "SELECT st.nome_status FROM render_alta r JOIN status_imagem st ON st.idstatus=r.status_id WHERE r.imagem_id=? AND r.status='Aprovado' AND r.excluido_em IS NULL", 'i', [$image]), 'nome_status');
+    $versioned = array_values(array_filter($stages, static fn ($s) => preg_match('/^[RP]\d{2,}$/D', strtoupper($s ?? ''))));
+    usort($versioned, static fn ($a, $b) => [str_starts_with(strtoupper($b), 'R'),(int)substr($b, 1)] <=> [str_starts_with(strtoupper($a), 'R'),(int)substr($a, 1)]);
+    $revision = $versioned[0] ?? null;
     return array_values(array_filter($rows, static function ($row) use ($history, $revision) {
         return $history || ((!$revision || strtoupper($row['stage_name'] ?? '') === $revision)
             && (!empty($row['tentativa_aprovada_id']) ? (int)$row['tentativa_aprovada_id'] === (int)$row['id']

@@ -83,6 +83,39 @@ function render_overview_summary(mysqli $conn, callable $bind, string $from, str
     ];
 }
 
+function render_detail_resolution(mysqli $conn, array $render): array
+{
+    $dimensions = ['render_width' => null, 'render_height' => null];
+    if (!render_overview_table_available($conn, 'render_job_snapshots')) {
+        return $dimensions;
+    }
+
+    // Nunca reutilizar dimensões de uma tentativa anterior ao refazer o render.
+    $approvedAttempt = ($render['status'] ?? '') === 'Aprovado'
+        ? (int) ($render['tentativa_aprovada_id'] ?? 0) : 0;
+    $stmt = $conn->prepare('SELECT s.normalizado_json
+        FROM render_tentativas t
+        LEFT JOIN render_job_snapshots s ON s.tentativa_id=t.id
+            AND s.imagem_id=t.imagem_id AND s.deadline_job_id=t.deadline_job_id
+        WHERE t.render_id=? AND t.imagem_id=?
+            AND (?=0 OR t.id=?)
+        ORDER BY t.numero_tentativa DESC LIMIT 1');
+    $renderId = (int) $render['idrender_alta'];
+    $imageId = (int) $render['imagem_id'];
+    $stmt->bind_param('iiii', $renderId, $imageId, $approvedAttempt, $approvedAttempt);
+    $stmt->execute();
+    $snapshot = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    $normalized = json_decode($snapshot['normalizado_json'] ?? '{}', true);
+    $width = filter_var($normalized['RenderWidth'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $height = filter_var($normalized['RenderHeight'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($width && $height) {
+        $dimensions['render_width'] = $width;
+        $dimensions['render_height'] = $height;
+    }
+    return $dimensions;
+}
+
 function render_processing_history(mysqli $conn, int $renderId): array
 {
     if (!deadline_flow_schema_ready($conn)) {

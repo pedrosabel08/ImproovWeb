@@ -1006,6 +1006,11 @@ function editRender(idrender_alta) {
         // — Detail fields —
         $("#modal_idrender").text(r.idrender_alta || "—");
         $("#modal_numero_bg").text(r.numero_bg || "—");
+        $("#modal_resolution").text(
+          r.render_width && r.render_height
+            ? `${r.render_width} × ${r.render_height} px`
+            : "Não informada",
+        );
 
         $("#modal_status").text(r.status || "—");
         $("#modal_status_id").text(r.nome_status || "—");

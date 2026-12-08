@@ -213,10 +213,11 @@ class SnapshotTests(unittest.TestCase):
         worker.client.run.assert_not_called();worker.database.transaction.assert_not_called()
 
     def test_file_missing_and_file_changed_block_revalidation(self):
-        service=RenderEF(SimpleNamespace(database=Mock(),client=Mock()))
+        from unittest.mock import MagicMock
+        service=RenderEF(SimpleNamespace(database=MagicMock(),client=Mock()))
         service.context=Mock(return_value={'nomenclatura':'QA_TEST','imagem_nome':'Imagem QA'})
         service.selected_scene=Mock(return_value='missing.max')
-        with patch.dict(os.environ,{'DEADLINE_EF_SNAPSHOT_ENABLED':'1'}),patch('deadline_snapshots.approved_attempt',return_value={'id':1,'deadline_job_id':'a'*24}),patch('deadline_snapshots.SnapshotStore') as store:
+        with patch('deadline_ef_lifecycle.validate_current_source'),patch.dict(os.environ,{'DEADLINE_EF_SNAPSHOT_ENABLED':'1'}),patch('deadline_snapshots.approved_attempt',return_value={'id':1,'deadline_job_id':'a'*24}),patch('deadline_snapshots.SnapshotStore') as store:
             store.return_value.get.return_value=record()
             with self.assertRaisesRegex(RuntimeError,'mudou'):service.revalidate_nas(request(),plan())
 

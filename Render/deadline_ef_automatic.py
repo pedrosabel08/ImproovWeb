@@ -13,7 +13,13 @@ from concurrent.futures import ThreadPoolExecutor
 from classify_ef import delivery_dataset
 from deadline_ef_classifier import classify_image
 from deadline_scene import assert_scene_access
-from deadline_ef_identity import latest_max, verify_scene, approved_version_renders
+from deadline_ef_identity import (
+    latest_max,
+    verify_scene,
+    approved_version_renders,
+    select_approved_render,
+)
+from deadline_ef_lifecycle import version_hash, dependency_hash, needs_analysis
 
 
 def context_hash(image, renders, attempts, files=None):
@@ -39,6 +45,8 @@ def context_hash(image, renders, attempts, files=None):
         image["status_id"],
         image["imagem_nome"],
         image["nomenclatura"],
+        image.get("entrega_id"),
+        image.get("entrega_item_id"),
         sorted(
             (
                 r["idrender_alta"],
@@ -103,8 +111,14 @@ def validate_delivery_context(cursor, request):
         WHERE ei.imagem_id=%s AND e.obra_id=i.obra_id AND UPPER(s.nome_status)='EF'
         AND LOWER(TRIM(COALESCE(i.tipo_imagem,''))) <> 'planta humanizada'
         AND o.status_obra=0 AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0
-        AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%%' LIMIT 1""",
-        (request["imagem_id"],),
+        AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%%'
+        AND (%s IS NULL OR (e.id=%s AND ei.id=%s)) LIMIT 1""",
+        (
+            request["imagem_id"],
+            request.get("entrega_id"),
+            request.get("entrega_id"),
+            request.get("entrega_item_id"),
+        ),
     )
     if not cursor.fetchone():
         raise RuntimeError("A imagem não possui mais vínculo com entrega EF elegível.")
@@ -125,6 +139,7 @@ class AutomaticEF:
         self.future = None
         self.pool = None
         self.after = (0, 0)
+        self.health = {"state": "AGUARDANDO_CICLO", "last_cycle": None}
 
     def tick(self):
         if os.getenv("DEADLINE_EF_AUTO_ENABLED", "0") != "1":
@@ -153,10 +168,20 @@ class AutomaticEF:
         db = Database(self.worker.settings, self.worker.logger)
         reader = Reader(db)
         locked = False
+        self.health = {**self.health, "state": "EM_ANALISE"}
         try:
             if not reader.rows(
                 "SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='render_ef_preparacoes'"
             ):
+                self.health = {**self.health, "state": "ATUALIZACAO_PENDENTE"}
+                return
+            if not reader.rows(
+                "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='render_ef_preparacoes' AND COLUMN_NAME='versao_sha256'"
+            ):
+                self.health = {**self.health, "state": "ATUALIZACAO_PENDENTE"}
+                self.worker.logger.warning(
+                    "EF lifecycle migration pending; automatic discovery paused safely"
+                )
                 return
             locked = bool(
                 reader.rows("SELECT GET_LOCK('flow_ef_automatic',0) acquired")[0][
@@ -164,6 +189,7 @@ class AutomaticEF:
                 ]
             )
             if not locked:
+                self.health = {**self.health, "state": "OUTRO_WORKER"}
                 return
             mark = os.getenv("DEADLINE_EF_AUTO_ACTIVATED_AT", "").strip()
             if mark:
@@ -176,6 +202,7 @@ class AutomaticEF:
                 if v.strip().isdigit()
             ]
             if not mark and not explicit:
+                self.health = {**self.health, "state": "SEM_ESCOPO"}
                 return  # No implicit historical sweep.
             flow = reader.rows(
                 "SELECT idcolaborador FROM colaborador WHERE LOWER(TRIM(nome_colaborador))='flow' AND ativo=1"
@@ -191,7 +218,6 @@ class AutomaticEF:
                 JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=ei.imagem_id
                 JOIN status_imagem s ON s.idstatus=e.status_id JOIN obra o ON o.idobra=e.obra_id
                 WHERE UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0
-                AND LOWER(TRIM(COALESCE(i.tipo_imagem,''))) <> 'planta humanizada'
                 AND o.status_obra=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%%' AND ("""
                 + include
                 + ")"
@@ -207,16 +233,29 @@ class AutomaticEF:
             )
             if not rows:
                 self.after = (0, 0)
+                self.health = {
+                    "state": "OPERACIONAL",
+                    "last_cycle": datetime.now().isoformat(timespec="seconds"),
+                }
                 return
+            failures = 0
             for item in rows:
                 self.after = (item["entrega_id"], item["item_id"])
                 try:
                     self.analyze(db, reader, item, owner)
                 except Exception:
+                    failures += 1
                     self.worker.logger.exception(
                         "EF image preparation failed",
                         extra={"delivery_item": item["item_id"]},
                     )
+            self.health = {
+                "state": "ERRO" if failures else "OPERACIONAL",
+                "last_cycle": datetime.now().isoformat(timespec="seconds"),
+            }
+        except Exception:
+            self.health = {**self.health, "state": "ERRO"}
+            raise
         finally:
             if locked:
                 try:
@@ -226,26 +265,44 @@ class AutomaticEF:
             db.close()
 
     def invalidate(self, reader, eligible, params):
-        valid = reader.rows("SELECT ei.imagem_id " + eligible, params)
-        ids = {r["imagem_id"] for r in valid}
+        valid = reader.rows(
+            "SELECT e.id entrega_id,ei.id entrega_item_id,ei.imagem_id " + eligible,
+            params,
+        )
+        ids = {(r["entrega_id"], r["entrega_item_id"], r["imagem_id"]) for r in valid}
         active = reader.rows(
-            "SELECT p.*,r.confirmado_em,r.submissao_iniciada_em,r.novo_job_id FROM render_ef_preparacoes p LEFT JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id WHERE p.estado NOT IN ('INVALIDADO','CANCELADO','DISPENSADO')"
+            "SELECT p.*,r.confirmado_em,r.submissao_iniciada_em,r.novo_job_id,r.status request_status FROM render_ef_preparacoes p LEFT JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id WHERE p.estado NOT IN ('INVALIDADO','CANCELADO','DISPENSADO','DESCARTADO','ENVIADO','NAO_APLICAVEL','RENDER_EXISTENTE')"
         )
         for p in active:
             if (
-                p["imagem_id"] in ids
-                or p["confirmado_em"]
+                (p["entrega_id"], p["entrega_item_id"], p["imagem_id"]) in ids
                 or p["submissao_iniciada_em"]
                 or p["novo_job_id"]
+                or p["request_status"] == "PROCESSANDO"
             ):
                 continue
             with reader.db.transaction() as c:
                 c.execute(
-                    "UPDATE render_ef_preparacoes SET estado='INVALIDADO',mensagem='Sem vínculo com entrega EF elegível.' WHERE id=%s",
-                    (p["id"],),
+                    "SELECT idimagens_cliente_obra FROM imagens_cliente_obra WHERE idimagens_cliente_obra=%s FOR UPDATE",
+                    (p["imagem_id"],),
                 )
                 c.execute(
-                    "UPDATE render_ef_solicitacoes SET status='CANCELADO',mensagem='Entrega removida, arquivada ou cancelada.' WHERE id=%s AND confirmado_em IS NULL AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL",
+                    "SELECT * FROM render_ef_solicitacoes WHERE id=%s FOR UPDATE",
+                    (p["solicitacao_id"],),
+                )
+                request = c.fetchone()
+                if request and (
+                    request.get("submissao_iniciada_em")
+                    or request.get("novo_job_id")
+                    or request["status"] == "PROCESSANDO"
+                ):
+                    continue
+                c.execute(
+                    "UPDATE render_ef_preparacoes SET estado='INVALIDADO',reprocessar=0,reavaliar_em=NULL,auditoria_json=JSON_ARRAY_APPEND(COALESCE(auditoria_json,'[]'),'$',JSON_OBJECT('action','invalidate','technical_author',%s,'at',NOW(),'reason','Sem vínculo com entrega EF elegível.')) WHERE id=%s AND estado<>'DESCARTADO'",
+                    (self.worker.settings.worker_id, p["id"]),
+                )
+                c.execute(
+                    "UPDATE render_ef_solicitacoes SET status='CANCELADO',worker_id=NULL,confirmado_em=NULL,confirmado_por=NULL,mensagem='Entrega removida, arquivada ou cancelada.' WHERE id=%s AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL AND status<>'PROCESSANDO'",
                     (p["solicitacao_id"],),
                 )
 
@@ -256,20 +313,29 @@ class AutomaticEF:
         )
         if not image:
             return
+        image["entrega_id"] = item["entrega_id"]
         groups = {
             k: [r for r in data[k] if r["imagem_id"] == image["imagem_id"]]
-            for k in ("renders", "attempts", "snapshots", "requests", "files")
+            for k in (
+                "renders",
+                "attempts",
+                "snapshots",
+                "requests",
+                "files",
+                "captures",
+            )
         }
         identity = context_hash(
             image, groups["renders"], groups["attempts"], groups["files"]
         )
-        # New approval/name/stage invalidates only unapproved preparations, never running jobs.
+        # A changed context revokes authorization only before submission intent.
         stale = [
             r
             for r in groups["requests"]
             if r.get("preparacao_origem") == "AUTOMATICA"
+            and r.get("entrega_id") == item["entrega_id"]
+            and r.get("entrega_item_id") == item["item_id"]
             and r.get("contexto_sha256") != identity
-            and not r.get("confirmado_em")
             and not r.get("novo_job_id")
             and not r.get("submissao_iniciada_em")
             and r["status"] not in {"CANCELADO", "CONCLUIDO"}
@@ -282,14 +348,14 @@ class AutomaticEF:
                 )
                 for r in stale:
                     c.execute(
-                        "UPDATE render_ef_solicitacoes SET status='CANCELADO',mensagem='Contexto da aprovação mudou; preparação invalidada.' WHERE id=%s AND confirmado_em IS NULL AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL AND status<>'PROCESSANDO'",
+                        "UPDATE render_ef_solicitacoes SET status='CANCELADO',worker_id=NULL,confirmado_por=NULL,confirmado_em=NULL,mensagem='Contexto da aprovação mudou; preparação invalidada.' WHERE id=%s AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL AND status<>'PROCESSANDO'",
                         (r["id"],),
                     )
                     if c.rowcount:
                         r["status"] = "CANCELADO"
                         c.execute(
-                            "UPDATE render_ef_preparacoes SET estado='INVALIDADO' WHERE solicitacao_id=%s",
-                            (r["id"],),
+                            "UPDATE render_ef_preparacoes SET estado='INVALIDADO',reprocessar=0,reavaliar_em=NULL,auditoria_json=JSON_ARRAY_APPEND(COALESCE(auditoria_json,'[]'),'$',JSON_OBJECT('action','invalidate','technical_author',%s,'at',NOW(),'reason','Contexto da aprovação mudou.')) WHERE solicitacao_id=%s AND estado NOT IN ('DESCARTADO','INVALIDADO')",
+                            (self.worker.settings.worker_id, r["id"]),
                         )
         prior = reader.rows(
             "SELECT * FROM render_ef_preparacoes WHERE imagem_id=%s AND contexto_sha256=%s",
@@ -299,15 +365,69 @@ class AutomaticEF:
             "SELECT * FROM render_ef_preparacoes WHERE imagem_id=%s ORDER BY id",
             (image["imagem_id"],),
         )
-        # An audit belongs to the image/approved attempt, never only to a transient hash.
-        audit = []
-        for preparation in history:
-            for entry in json.loads(preparation.get("auditoria_json") or "[]"):
-                if entry not in audit:
-                    audit.append(entry)
-        if prior and not prior[0]["reprocessar"]:
+        version = version_hash(groups["renders"], groups["attempts"])
+        dependencies = dependency_hash(groups, image, owner)
+        # The EF's own creation changes the technical hash. Submission completion
+        # is reconciled by approved business origin, exact delivery and current MAX.
+        sent = None
+        try:
+            from deadline_approval import select_approved_attempt
+
+            source = select_approved_render(
+                groups["renders"], groups["attempts"], groups["requests"]
+            )
+            approved = select_approved_attempt(source, groups["attempts"])
+            current_file = latest_max(groups["files"])["id"]
+            sent = next(
+                (
+                    r
+                    for r in groups["requests"]
+                    if r.get("entrega_id") == item["entrega_id"]
+                    and r.get("entrega_item_id") == item["item_id"]
+                    and r.get("render_origem_id") == source["idrender_alta"]
+                    and r.get("origem_tentativa_id") == approved["id"]
+                    and r.get("arquivo_log_id") == current_file
+                    and r["status"] == "CONCLUIDO"
+                    and r.get("novo_job_id")
+                    and r.get("render_ef_id")
+                ),
+                None,
+            )
+        except (ValueError, RuntimeError):
+            pass
+        if sent:
+            with db.transaction() as c:
+                c.execute(
+                    "SELECT idimagens_cliente_obra FROM imagens_cliente_obra WHERE idimagens_cliente_obra=%s FOR UPDATE",
+                    (image["imagem_id"],),
+                )
+                c.execute(
+                    "UPDATE render_ef_preparacoes p JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id SET p.estado='ENVIADO',p.reprocessar=0,p.reavaliar_em=NULL,p.auditoria_json=JSON_ARRAY_APPEND(COALESCE(p.auditoria_json,'[]'),'$',JSON_OBJECT('action','submitted','technical_author',%s,'at',NOW(),'reason','Envio confirmado e vinculado à Gestão de Renders.')) WHERE r.id=%s AND r.status='CONCLUIDO' AND r.novo_job_id IS NOT NULL AND r.render_ef_id IS NOT NULL AND p.estado NOT IN ('DESCARTADO','ENVIADO')",
+                    (self.worker.settings.worker_id, sent["id"]),
+                )
+            return
+        if any(
+            p["estado"] == "DESCARTADO"
+            and p.get("versao_sha256") == version
+            and p["entrega_id"] == item["entrega_id"]
+            and p["entrega_item_id"] == item["item_id"]
+            for p in history
+        ):
+            return
+        if (
+            prior
+            and not prior[0]["reprocessar"]
+            and prior[0]["estado"] not in {"INVALIDADO", "DISPENSADO"}
+            and any(
+                r["id"] == prior[0].get("solicitacao_id") and r["status"] == "CANCELADO"
+                for r in groups["requests"]
+            )
+        ):
+            return  # Existing explicit cancellation is not an automatic retry request.
+        if not needs_analysis(prior[0] if prior else None, dependencies):
             return
         result = classify_image(image, **groups)
+        result["analyzed_at"] = str(reader.rows("SELECT NOW() at")[0]["at"])
         self.worker.logger.info(
             "EF automatic classification: %s",
             json.dumps(
@@ -324,13 +444,18 @@ class AutomaticEF:
                 ensure_ascii=False,
             ),
         )
-        dispensed = result["decision"] in {"RESOLUCAO_ATENDIDA", "RENDER_EXISTENTE"}
-        # A new dispense is read-only. Existing blockers must be retired atomically,
-        # including when resolving approval changed the hash before this cycle.
-        if dispensed and not history:
-            return
+        dispensed = result["decision"] in {"RESOLUCAO_ATENDIDA", "NAO_APLICAVEL"} or (
+            result["decision"] == "RENDER_EXISTENTE"
+            and bool(result.get("equivalent_attempt_id"))
+        )
+        # Every first classification, including dispense/non-applicability, is durable.
         result["technical_author"] = self.worker.settings.worker_id
-        status, request_id = "DISPENSADO" if dispensed else "IMPEDIMENTO", None
+        status = {
+            "RESOLUCAO_ATENDIDA": "DISPENSADO",
+            "RENDER_EXISTENTE": "RENDER_EXISTENTE",
+            "NAO_APLICAVEL": "NAO_APLICAVEL",
+        }.get(result["decision"], "IMPEDIMENTO")
+        request_id, shared = None, False
         scene, evidence = None, None
         if result["decision"] == "NECESSITA_RENDER" or result.get("manual_max_allowed"):
             if owner is None:
@@ -362,6 +487,26 @@ class AutomaticEF:
                 (image["imagem_id"],),
             )
             fresh_attempts = list(c.fetchall())
+            # Discard, restore and authorization all use the same image lock.
+            c.execute(
+                "SELECT * FROM render_ef_preparacoes WHERE imagem_id=%s FOR UPDATE",
+                (image["imagem_id"],),
+            )
+            locked_preparations = list(c.fetchall())
+            if any(
+                p["estado"] == "DESCARTADO"
+                and p.get("versao_sha256") == version
+                and p["entrega_id"] == item["entrega_id"]
+                and p["entrega_item_id"] == item["item_id"]
+                for p in locked_preparations
+            ):
+                return
+            c.execute(
+                "SELECT id FROM entregas_itens WHERE id=%s AND entrega_id=%s AND imagem_id=%s",
+                (item["item_id"], item["entrega_id"], image["imagem_id"]),
+            )
+            if not c.fetchone():
+                return
             c.execute(
                 "SELECT al.*,fi.funcao_id FROM arquivo_log al JOIN funcao_imagem fi ON fi.idfuncao_imagem=al.funcao_imagem_id WHERE fi.imagem_id=%s",
                 (image["imagem_id"],),
@@ -372,31 +517,65 @@ class AutomaticEF:
             ):
                 return
             c.execute(
-                "SELECT id FROM render_ef_solicitacoes WHERE imagem_id=%s AND operacao_ativa_imagem IS NOT NULL FOR UPDATE",
+                "SELECT * FROM render_ef_solicitacoes WHERE imagem_id=%s AND operacao_ativa_imagem IS NOT NULL FOR UPDATE",
                 (image["imagem_id"],),
             )
-            if c.fetchone() and not dispensed:
-                return
-            if result["decision"] == "RESOLUCAO_ATENDIDA":
+            active_request = c.fetchone()
+            if active_request:
+                if (
+                    not dispensed
+                    or active_request.get("submissao_iniciada_em")
+                    or active_request["status"] == "PROCESSANDO"
+                ):
+                    if active_request.get("contexto_sha256") == identity:
+                        c.execute(
+                            "UPDATE render_ef_preparacoes SET reprocessar=0,dependencias_sha256=%s,reavaliar_em=NULL WHERE solicitacao_id=%s",
+                            (dependencies, active_request["id"]),
+                        )
+                        return
+                    shared = True
+                    status = "EM_PREPARACAO"
+                    result.update(
+                        decision="PREPARACAO_COMPARTILHADA",
+                        shared_request_id=active_request["id"],
+                        shared_delivery_id=active_request.get("entrega_id"),
+                        reason="Já existe uma operação para esta imagem. Acompanhe a preparação vinculada; nenhum envio duplicado será criado.",
+                    )
+            if dispensed:
                 # Retire obsolete unapproved preparations only. Never cancel a
                 # submitted/authorized Job or replay its submission intent.
                 c.execute(
-                    """UPDATE render_ef_solicitacoes SET status='CANCELADO',mensagem='Outputs aprovados já atendem à resolução EF; preparação dispensada.'
-                    WHERE imagem_id=%s AND preparacao_origem='AUTOMATICA' AND confirmado_em IS NULL
+                    """UPDATE render_ef_solicitacoes SET status='CANCELADO',worker_id=NULL,confirmado_em=NULL,confirmado_por=NULL,mensagem='Outputs aprovados já atendem à resolução EF; preparação dispensada.'
+                    WHERE imagem_id=%s AND preparacao_origem='AUTOMATICA'
                     AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL
-                    AND status IN ('AGUARDANDO_MAX','SNAPSHOT_PREPARAR','SNAPSHOT_AGUARDAR','SNAPSHOT_ARQUIVO','CONFIGURAR','CONFIGURER','PRONTO','ERRO','ATENCAO')""",
+                    AND status IN ('AGUARDANDO_MAX','SNAPSHOT_PREPARAR','SNAPSHOT_AGUARDAR','SNAPSHOT_ARQUIVO','CONFIGURAR','CONFIGURER','PRONTO','ERRO','ATENCAO','EXECUTAR_V2')""",
                     (image["imagem_id"],),
                 )
             c.execute(
-                "UPDATE render_ef_preparacoes SET estado='INVALIDADO',reprocessar=0 WHERE imagem_id=%s AND contexto_sha256<>%s AND estado NOT IN ('CANCELADO','INVALIDADO')",
-                (image["imagem_id"], identity),
+                "UPDATE render_ef_preparacoes SET estado='INVALIDADO',reprocessar=0,reavaliar_em=NULL,auditoria_json=JSON_ARRAY_APPEND(COALESCE(auditoria_json,'[]'),'$',JSON_OBJECT('action','invalidate','technical_author',%s,'at',NOW(),'reason','Contexto substituído por nova análise.')) WHERE imagem_id=%s AND entrega_id=%s AND entrega_item_id=%s AND contexto_sha256<>%s AND estado NOT IN ('CANCELADO','INVALIDADO','DESCARTADO')",
+                (
+                    self.worker.settings.worker_id,
+                    image["imagem_id"],
+                    item["entrega_id"],
+                    item["item_id"],
+                    identity,
+                ),
             )
             c.execute(
-                "UPDATE render_ef_preparacoes SET reprocessar=0 WHERE imagem_id=%s AND contexto_sha256<>%s AND reprocessar<>0",
-                (image["imagem_id"], identity),
+                "UPDATE render_ef_preparacoes SET reprocessar=0 WHERE imagem_id=%s AND entrega_id=%s AND entrega_item_id=%s AND contexto_sha256<>%s AND reprocessar<>0",
+                (image["imagem_id"], item["entrega_id"], item["item_id"], identity),
             )
             # Only technical need creates a request; upstream blockers live solely in preparation registry.
-            if status in {"EM_PREPARACAO", "AGUARDANDO_MAX"}:
+            if status in {"EM_PREPARACAO", "AGUARDANDO_MAX"} and not shared:
+                previous = next(
+                    (
+                        r
+                        for r in reversed(groups["requests"])
+                        if r.get("contexto_sha256") == identity
+                        and r.get("origem_tentativa_id") == result["tentativa_id"]
+                    ),
+                    {},
+                )
                 c.execute(
                     """INSERT INTO render_ef_solicitacoes
                   (render_origem_id,imagem_id,criado_por,origem_job_id,origem,arquivo_log_id,submissao_uuid,status,mensagem,
@@ -418,10 +597,22 @@ class AutomaticEF:
                         item["entrega_id"],
                         item["item_id"],
                         identity,
-                        json.dumps({"edge": 5000}),
+                        previous.get("configuracao_json") or json.dumps({"edge": 5000}),
                     ),
                 )
                 request_id = c.lastrowid
+                if previous.get("arquivo_confirmado_em") and previous.get(
+                    "arquivo_log_id"
+                ) == (scene or latest_max(groups["files"])["id"]):
+                    c.execute(
+                        "UPDATE render_ef_solicitacoes SET arquivo_log_id=%s,arquivo_confirmado_por=%s,arquivo_confirmado_em=%s,status='SNAPSHOT_PREPARAR' WHERE id=%s",
+                        (
+                            previous["arquivo_log_id"],
+                            previous["arquivo_confirmado_por"],
+                            previous["arquivo_confirmado_em"],
+                            request_id,
+                        ),
+                    )
                 c.execute(
                     "INSERT INTO render_ef_eventos (solicitacao_id,etapa,status,mensagem,origem) VALUES (%s,'AUTOMATICA',%s,%s,'WORKER')",
                     (request_id, status, json.dumps(result, ensure_ascii=False)),
@@ -441,6 +632,38 @@ class AutomaticEF:
                 ),
             )
             c.execute(
-                "UPDATE render_ef_preparacoes SET auditoria_json=%s WHERE imagem_id=%s AND contexto_sha256=%s",
-                (json.dumps(audit, ensure_ascii=False), image["imagem_id"], identity),
+                "UPDATE render_ef_preparacoes SET versao_sha256=%s,dependencias_sha256=%s,reavaliar_em=IF(estado='IMPEDIMENTO',NOW()+INTERVAL 15 MINUTE,NULL) WHERE imagem_id=%s AND contexto_sha256=%s",
+                (version, dependencies, image["imagem_id"], identity),
             )
+            old = next(
+                (p for p in locked_preparations if p["contexto_sha256"] == identity),
+                None,
+            )
+            old_evidence = json.loads((old or {}).get("evidencia_json") or "{}")
+            fields = (
+                "decision",
+                "blocker_code",
+                "reason",
+                "render_origem_id",
+                "tentativa_id",
+            )
+            if (
+                not old
+                or old.get("reprocessar")
+                or any(old_evidence.get(k) != result.get(k) for k in fields)
+            ):
+                event = {
+                    "action": "analysis",
+                    "technical_author": self.worker.settings.worker_id,
+                    "at": result["analyzed_at"],
+                    **{k: result.get(k) for k in fields},
+                    "files_checked": result.get("files_checked"),
+                }
+                c.execute(
+                    "UPDATE render_ef_preparacoes SET auditoria_json=JSON_ARRAY_APPEND(COALESCE(auditoria_json,'[]'),'$',JSON_EXTRACT(%s,'$')) WHERE imagem_id=%s AND contexto_sha256=%s",
+                    (
+                        json.dumps(event, ensure_ascii=False),
+                        image["imagem_id"],
+                        identity,
+                    ),
+                )

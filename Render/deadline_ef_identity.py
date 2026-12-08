@@ -82,6 +82,34 @@ def approved_version_renders(renders):
     return approved
 
 
+def select_approved_render(renders, attempts, requests):
+    """Provenance may disambiguate only a request bound to the actual approval."""
+    from deadline_approval import select_approved_attempt
+
+    approved = approved_version_renders(renders)
+    if len(approved) == 1:
+        return approved[0]
+    referenced = []
+    for render in approved:
+        try:
+            attempt = select_approved_attempt(render, attempts)
+        except RuntimeError:
+            continue
+        if any(
+            r.get("render_origem_id") == render["idrender_alta"]
+            and r.get("origem_tentativa_id") == attempt["id"]
+            and r.get("status") not in {"CANCELADO", "ERRO"}
+            for r in requests
+        ):
+            referenced.append(render)
+    if len(referenced) != 1:
+        raise IdentityError(
+            "AMBIGUIDADE_VERSAO_APROVADA",
+            "Há múltiplos renders aprovados da mesma revisão; a origem exige conferência.",
+        )
+    return referenced[0]
+
+
 def scene_reference(content, latest):
     scene = content["plugin_info"].get("SceneFile") or content.get("metadata", {}).get(
         "primary_scene"

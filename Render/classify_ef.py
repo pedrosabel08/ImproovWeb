@@ -49,7 +49,7 @@ def delivery_dataset(reader, delivery_id):
         raise ValueError("A entrega selecionada não é EF.")
     images = reader.rows(
         """SELECT ei.id entrega_item_id,i.idimagens_cliente_obra imagem_id,
-        i.imagem_nome,i.status_id,i.substatus_id,i.obra_id,s.nome_status,o.nomenclatura
+        i.imagem_nome,i.tipo_imagem,i.status_id,i.substatus_id,i.obra_id,s.nome_status,o.nomenclatura
         FROM entregas_itens ei JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=ei.imagem_id
         JOIN obra o ON o.idobra=i.obra_id JOIN status_imagem s ON s.idstatus=i.status_id
         WHERE ei.entrega_id=%s ORDER BY ei.id""",
@@ -64,6 +64,7 @@ def delivery_dataset(reader, delivery_id):
         ("attempts", "render_tentativas"),
         ("snapshots", "render_job_snapshots"),
         ("requests", "render_ef_solicitacoes"),
+        ("captures", "render_job_snapshot_capturas"),
     ]:
         data[key] = (
             reader.rows(

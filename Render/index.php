@@ -320,6 +320,10 @@ $conn->close();
                                 <span class="detail-value" id="modal_numero_bg">—</span>
                             </div>
                             <div class="detail-row"><span class="detail-label">Tipo</span><span class="detail-value" id="modal_image_type">—</span></div>
+                            <div class="detail-row">
+                                <span class="detail-label">Resolução</span>
+                                <span class="detail-value" id="modal_resolution">Não informada</span>
+                            </div>
                         </div>
                     </div>
 

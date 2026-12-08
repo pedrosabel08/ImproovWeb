@@ -697,6 +697,9 @@ class DeadlineWorker:
                     "ef_auto_enabled": os.getenv("DEADLINE_EF_AUTO_ENABLED", "0")
                     == "1",
                     "snapshot_version": 1,
+                    "ef_auto_health": getattr(
+                        getattr(self, "automatic_ef", None), "health", None
+                    ),
                 }
             )
         self.repository.heartbeat(

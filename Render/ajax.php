@@ -957,6 +957,7 @@ LEFT JOIN obra o ON i.obra_id = o.idobra";
                 }
                 $render['concluido_manualmente'] = (bool) ($render['concluido_manualmente'] ?? false);
                 $render['can_complete_manually'] = render_can_complete_manually($conn, $render);
+                $render = array_merge($render, render_detail_resolution($conn, $render));
 
                 // Buscar previews associados ao render (se houver) e incluí-los na resposta
                 $previews = [];

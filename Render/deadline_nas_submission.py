@@ -45,8 +45,15 @@ def destination(context: dict, token: str, image_name: str | None = None) -> str
         or work.endswith((".", " "))
     ):
         raise ValueError("Código da obra inválido para o armazenamento dos renders.")
-    folder = image_name if image_name is not None else f"flow_{context['imagem_id']}_{token}"
-    if not folder or re.search(r'[<>:"/\\|?*\x00-\x1f]', folder) or folder in {".", ".."} or folder.endswith((".", " ")):
+    folder = (
+        image_name if image_name is not None else f"flow_{context['imagem_id']}_{token}"
+    )
+    if (
+        not folder
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', folder)
+        or folder in {".", ".."}
+        or folder.endswith((".", " "))
+    ):
         raise ValueError("Nome da imagem inválido para a pasta EF.")
     return ntpath.join(r"\\192.168.0.250\renders2", work, "EF", folder)
 
@@ -58,14 +65,15 @@ def snapshot_plan(
     from deadline_render_ef import snapshot
     from deadline_ef_rules import validate_output_identity
 
-    automatic_selection = json.loads(request.get('selecao_automatica_json') or '{}')
-    if not automatic_selection and (not request.get("arquivo_confirmado_por") or not request.get(
-        "arquivo_confirmado_em"
-    )):
+    automatic_selection = json.loads(request.get("selecao_automatica_json") or "{}")
+    if not automatic_selection and (
+        not request.get("arquivo_confirmado_por")
+        or not request.get("arquivo_confirmado_em")
+    ):
         raise ValueError(
             "Confirme explicitamente o arquivo .max final antes de preparar a alta."
         )
-    validate_output_identity(context, content['plugin_info'].get('RenderOutput', ''))
+    validate_output_identity(context, content["plugin_info"].get("RenderOutput", ""))
     job, plugin = dict(content["job_info"]), dict(content["plugin_info"])
     if job.get("Plugin", "").lower() != "3dsmax" or plugin.get("Version") != "2024":
         raise ValueError("Snapshot não contém um job 3ds Max 2024 compatível.")
@@ -120,14 +128,17 @@ def snapshot_plan(
         resolution_source = "Dimensões confirmadas pelo colaborador"
     edge = int(selection.get("edge", 5000))
     new_w, new_h = dimensions(width, height, edge)
-    if request.get('preparacao_origem') == 'AUTOMATICA':
+    if request.get("preparacao_origem") == "AUTOMATICA":
         from deadline_ef_rules import required_resolution
-        new_w, new_h = required_resolution(context['imagem_nome'], width, height)
+
+        new_w, new_h = required_resolution(context["imagem_nome"], width, height)
     elif edge < max(width, height):
         raise ValueError(
             "O tamanho de alta não pode reduzir a resolução original confirmada."
         )
-    source_name = ntpath.splitext(ntpath.basename(plugin.get("RenderOutput", "")))[0].rstrip(".")
+    source_name = ntpath.splitext(ntpath.basename(plugin.get("RenderOutput", "")))[
+        0
+    ].rstrip(".")
     if not source_name:
         raise ValueError("Nome da saída principal indisponível no snapshot aprovado.")
     image_name = re.sub(r"(?i)[_-](?:R\d+|EF)$", "", source_name) + "_EF"
@@ -156,11 +167,13 @@ def snapshot_plan(
             }:
                 raise ValueError("Formato de saída sem validador disponível: " + key)
             if key == "RenderOutput":
-                name = image_name + name[len(source_name):]
+                name = image_name + name[len(source_name) :]
             elif name.casefold().startswith(source_name.casefold() + "_"):
-                name = image_name + name[len(source_name):]
+                name = image_name + name[len(source_name) :]
             else:
-                raise ValueError("Nome de render element incompatível com a saída principal: " + key)
+                raise ValueError(
+                    "Nome de render element incompatível com a saída principal: " + key
+                )
             outputs[key] = ntpath.join(dest, name)
     if "RenderOutput" not in outputs:
         raise ValueError("Saída principal indisponível no snapshot aprovado.")
@@ -188,7 +201,7 @@ def snapshot_plan(
         elif re.fullmatch(r"OutputFilename\d+", key) and job[key]:
             original = ntpath.basename(job[key])
             if original.casefold().startswith(source_name.casefold()):
-                job[key] = image_name + original[len(source_name):]
+                job[key] = image_name + original[len(source_name) :]
     job.update(
         Name=context["imagem_nome"] + "_EF",
         InitialStatus="Suspended",
@@ -250,7 +263,7 @@ def snapshot_plan(
         "selection": selection,
         "file_confirmation": {
             "by": request.get("arquivo_confirmado_por"),
-            "at": str(request.get("arquivo_confirmado_em") or ''),
+            "at": str(request.get("arquivo_confirmado_em") or ""),
             "selection": "AUTOMATICA" if automatic_selection else "MANUAL",
         },
     }
@@ -362,9 +375,11 @@ class NasSubmission:
             return
         del self.file_checks[request["id"]]
         before = check[1].result()
-        automatic = json.loads(request.get('selecao_automatica_json') or '{}')
-        if automatic and before != automatic.get('fingerprint'):
-            raise RuntimeError('O MAX selecionado automaticamente mudou. Selecione novamente o arquivo final.')
+        automatic = json.loads(request.get("selecao_automatica_json") or "{}")
+        if automatic and before != automatic.get("fingerprint"):
+            raise RuntimeError(
+                "O MAX selecionado automaticamente mudou. Selecione novamente o arquivo final."
+            )
         selection = json.loads(request.get("configuracao_json") or "{}")
         normalized = normalize(
             content["job_info"], content["plugin_info"], content["metadata"]
@@ -420,6 +435,10 @@ class NasSubmission:
         return self.inspect_nas(request)
 
     def revalidate_nas(self, request, plan):
+        from deadline_ef_lifecycle import validate_current_source
+
+        with self.db.transaction() as cursor:
+            validate_current_source(cursor, request)
         from deadline_snapshots import (
             SnapshotStore,
             approved_attempt,
@@ -428,7 +447,10 @@ class NasSubmission:
         )
 
         from deadline_ef_rules import validate_output_identity
-        validate_output_identity(self.context(request), plan.get('source_info', {}).get('RenderOutput', ''))
+
+        validate_output_identity(
+            self.context(request), plan.get("source_info", {}).get("RenderOutput", "")
+        )
         if not flow_enabled():
             raise RuntimeError(
                 "Preparação por snapshots desabilitada para novos envios."

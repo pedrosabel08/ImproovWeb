@@ -1333,10 +1333,7 @@ async function aprovarRender() {
 
   try {
     let response = await $.post("ajax.php", payload, null, "json");
-    if (
-      response.status === "aprovacao_interna_pendente" &&
-      statusImagem !== "ef"
-    ) {
+    if (response.status === "aprovacao_interna_pendente") {
       const origin = await mostrarModalAprovacaoInterna();
       if (!origin) return;
       payload.approval_origin = origin;
@@ -1570,7 +1567,6 @@ function enviarParaPos(approvalOrigin) {
         $("#posReferencesPreview").empty();
       } else if (
         response.status === "aprovacao_interna_pendente" &&
-        String($("#modal_status_id").text()).trim().toLowerCase() !== "ef" &&
         !approvalOrigin
       ) {
         mostrarModalAprovacaoInterna().then((origin) => {

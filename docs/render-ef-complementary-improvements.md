@@ -94,9 +94,9 @@ A imagem precisa continuar na mesma etapa EF, com uma única função Alteraçã
 
 ## 8. Aprovação técnica EF
 
-Os dois caminhos de aprovação (`approveToPos` e `updateRender`) reconhecem EF pelo status persistido do render, sem confiar no JavaScript. A consulta de revisão informa `technical_ef` e não pede origem do cliente para EF. As interfaces também ignoram a interação de origem nessa etapa.
+Os dois caminhos de aprovação (`approveToPos` e `updateRender`) reconhecem a aprovação técnica pelo status EF e pelo vínculo persistido em `render_ef_solicitacoes.render_ef_id`, sem confiar no JavaScript. A consulta de revisão informa `technical_ef` e dispensa a origem da aprovação interna somente nesse contexto. Renders EF enviados fora do worker seguem a aprovação convencional, incluindo a confirmação da origem quando houver aprovação interna pendente.
 
-A política exige um render anterior aprovado e disponível, uma tentativa aprovada comprovada e aprovação anterior registrada para a mesma imagem/etapa. Quando existe solicitação EF integrada, origem e tentativa precisam corresponder à solicitação. Origem ausente, alterada ou ambígua impede a aprovação; renders EF manuais sem solicitação usam a mesma exigência de origem anterior inequívoca.
+A política técnica exige um render anterior aprovado e disponível, uma tentativa aprovada comprovada e aprovação anterior do cliente registrada no Flow Review Externo para a mesma imagem antes da solicitação EF. Origem e tentativa precisam corresponder à solicitação integrada. Origem ausente, alterada ou ambígua impede a aprovação técnica. Renders EF manuais sem solicitação não usam essa exceção nem recebem o evento de aprovação técnica.
 
 A aprovação técnica é auditada em `render_tentativa_eventos`, com tipo `APROVACAO_TECNICA_EF`, colaborador autenticado e a observação:
 

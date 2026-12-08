@@ -2,7 +2,7 @@
 
 const FLOW_EF_TECHNICAL_NOTE = 'Aprovação técnica do render em alta resolução (EF). A aprovação do cliente foi registrada em etapa anterior.';
 
-/** Read-only policy; never creates a customer approval. */
+/** Read-only policy for worker-linked EF renders; never creates a customer approval. */
 function render_ef_technical_context(mysqli $conn, int $renderId): bool
 {
     $s = $conn->prepare('SELECT r.imagem_id,r.submitted,s.nome_status FROM render_alta r JOIN status_imagem s ON s.idstatus=r.status_id WHERE r.idrender_alta=?');
@@ -20,6 +20,12 @@ function render_ef_technical_context(mysqli $conn, int $renderId): bool
     $s->close();
     if (count($requests) > 1) {
         throw new RuntimeException('Origem da aprovação EF ambígua.');
+    }
+    // EF is also used for conventional submissions. Only a persisted worker
+    // request authorizes the technical-only workflow; manual renders keep the
+    // normal internal approval checks in the callers.
+    if (!$requests) {
+        return false;
     }
     $source = $requests[0]['render_origem_id'] ?? null;
     $sourceAttempt = $requests[0]['origem_tentativa_id'] ?? null;

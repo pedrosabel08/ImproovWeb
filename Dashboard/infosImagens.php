@@ -26,6 +26,7 @@ try {
             s.nome_status, 
             i.tipo_imagem, 
             i.antecipada,
+            i.is_bonus,
             i.clima,
             i.animacao,
             i.subtipo_id,

@@ -811,6 +811,7 @@ let indiceImagemAtual = 0; // Índice da imagem atualmente exibida no modal
 let linhasTabela = [];
 // Guarda os dados de imagens carregados para uso nos filtros
 let dadosImagens = [];
+let resumoClassificacaoObra = { total: 0, bonus: 0 };
 const imagemChecklistsOperacionais = new Map();
 
 function checklistImagemEscapeHtml(value) {
@@ -5222,6 +5223,7 @@ function infosObra(obraId) {
       }
       // Guarda os dados carregados globalmente para filtros
       dadosImagens = data.imagens || [];
+      resumoClassificacaoObra = { total: Number(data?.obra?.total_imagens || 0), bonus: Number(data?.obra?.total_bonus || 0) };
       const modelagemComplexidadeObra =
         data?.obra?.modelagem_complexidade_nome || "";
       atualizarChecklistImagemCache(dadosImagens);
@@ -5382,6 +5384,7 @@ function infosObra(obraId) {
         var row = document.createElement("tr");
         row.classList.add("linha-tabela");
         row.setAttribute("data-id", item.imagem_id);
+        row.setAttribute("data-is-bonus", Number(item.is_bonus) === 1 ? "1" : "0");
         row.setAttribute("data-status-id", item.status_id ?? "");
         row.setAttribute("data-substatus-id", item.substatus_id ?? "");
         row.setAttribute("data-prazo", item.prazo ?? "");
@@ -5433,6 +5436,13 @@ function infosObra(obraId) {
           displayImageName(item.imagem_nome),
         );
         cellNomeImagem.appendChild(nomeText);
+        if (Number(item.is_bonus) === 1) {
+          cellNomeImagem.classList.add("imagem-bonus-cell");
+          const badge = document.createElement("span");
+          badge.className = "subtipo-badge imagem-bonus-badge";
+          badge.textContent = "Bônus";
+          cellNomeImagem.appendChild(badge);
+        }
         if (item.subtipo_nome) {
           const subtipoBadge = document.createElement("span");
           subtipoBadge.className = "subtipo-badge";
@@ -5869,6 +5879,8 @@ function infosObra(obraId) {
         restoreSelectValue(antecipadaSelect, prevAntecipada);
         restoreSelectValue(subtipoFiltroSelect, prevSubtipo);
       }
+
+      filtrarTabela();
 
       const revisoes = document.getElementById("revisoes");
       // revisoes.textContent = `Total de alterações: ${data.alt}`
@@ -6612,6 +6624,7 @@ function readGlobalFilters() {
 
   return {
     imagemBuscaFiltro,
+    classificacaoFiltro: document.getElementById("classificacao_filtro")?.value || "",
     tipoImagemFiltro,
     antecipadaFiltro,
     statusEtapaImagemFiltro,
@@ -6621,6 +6634,7 @@ function readGlobalFilters() {
 }
 
 function rowMatchesGlobalFilters(row, globals, opts = {}) {
+  if (globals.classificacaoFiltro && row.getAttribute("data-is-bonus") !== globals.classificacaoFiltro) return false;
   const tipoImagemColuna = normalizeFilterValue(
     row.getAttribute("tipo-imagem") || "",
   );
@@ -7823,7 +7837,9 @@ function atualizarResumoImagens(imagens) {
   }).length;
 
   if (textoTotal) {
-    textoTotal.textContent = formatarNumeroResumo(listaImagens.length);
+    textoTotal.textContent = formatarNumeroResumo(resumoClassificacaoObra.total);
+    const classificacao = document.getElementById("imagens-classificacao");
+    if (classificacao) classificacao.textContent = `${formatarNumeroResumo(resumoClassificacaoObra.total - resumoClassificacaoObra.bonus)} regulares · ${formatarNumeroResumo(resumoClassificacaoObra.bonus)} bônus`;
   }
 
   if (antecipadas) {
@@ -7983,6 +7999,7 @@ function handleFilterChange() {
 
 [
   ["imagem_busca_filtro", "input"],
+  ["classificacao_filtro", "change"],
   ["tipo_imagem", "change"],
   ["antecipada_obra", "change"],
   ["imagem_status_filtro", "change"],
@@ -8065,6 +8082,8 @@ function clearFilters() {
     tableColumnFilters = {};
     const imagemBuscaEl = document.getElementById("imagem_busca_filtro");
     if (imagemBuscaEl) imagemBuscaEl.value = "";
+    const classificacaoEl = document.getElementById("classificacao_filtro");
+    if (classificacaoEl) classificacaoEl.value = "";
     if (window.jQuery && jQuery().select2) {
       $("#tipo_imagem").val(null).trigger("change");
       $("#antecipada_obra").val(null).trigger("change");
@@ -8833,6 +8852,7 @@ addImagem.addEventListener("click", function () {
         principalSelect.appendChild(option);
       });
   }
+  document.getElementById("imagem-bonus").checked = false;
   addImagemModal.style.display = "flex";
 });
 
@@ -10646,6 +10666,7 @@ const EDIT_IMAGES_MODAL = (() => {
     "tipo_imagem",
     "subtipo_id",
     "antecipada",
+    "is_bonus",
     "imagem_principal_id",
   ];
 
@@ -10678,7 +10699,7 @@ const EDIT_IMAGES_MODAL = (() => {
   }
 
   function normalizeValue(field, value) {
-    if (field === "antecipada" || field === "animacao") {
+    if (field === "antecipada" || field === "animacao" || field === "is_bonus") {
       return value === true || value === 1 || value === "1" ? "1" : "0";
     }
     if (field === "subtipo_id") {
@@ -11041,6 +11062,7 @@ const EDIT_IMAGES_MODAL = (() => {
           <section class="image-field-group">
             <h5>Características</h5>
             <div class="image-field-grid image-field-grid--compact">
+              <label class="image-checkbox-field"><span>Imagem bônus</span><input type="checkbox" data-id="${escapedId}" data-edit-image-field name="is_bonus" ${original.is_bonus === "1" ? "checked" : ""}></label>
               <label class="image-checkbox-field">
                 <span>Antecipada</span>
                 <input type="checkbox" data-id="${escapedId}" data-edit-image-field name="antecipada" aria-label="Antecipada" ${original.antecipada === "1" ? "checked" : ""}>
@@ -11197,6 +11219,11 @@ const EDIT_IMAGES_MODAL = (() => {
 
   function buildUpdatePayload(imageId) {
     const values = getCurrentValues(imageId);
+    const original = state.originals.get(String(imageId));
+    const changed = fields.filter((field) => normalizeValue(field, values[field]) !== original[field]);
+    if (changed.length === 1 && changed[0] === "is_bonus") {
+      return { idimagem: imageId, is_bonus: values.is_bonus };
+    }
     return {
       idimagem: imageId,
       imagem_nome: values.imagem_nome || "",
@@ -11206,6 +11233,9 @@ const EDIT_IMAGES_MODAL = (() => {
       tipo_imagem: values.tipo_imagem || "",
       subtipo_id: values.subtipo_id || null,
       antecipada: values.antecipada === "1" ? "1" : "0",
+      ...(values.is_bonus !== state.originals.get(String(imageId))?.is_bonus
+        ? { is_bonus: values.is_bonus === "1" ? "1" : "0" }
+        : {}),
       animacao:
         state.originals.get(String(imageId))?.animacao === "1" ? "1" : "0",
       clima: state.originals.get(String(imageId))?.clima || "",
@@ -11275,6 +11305,7 @@ const EDIT_IMAGES_MODAL = (() => {
       if (result.success) {
         alert("Alterações salvas com sucesso!");
         await open();
+        infosObra(window.FlowProjectContext.obraId);
       } else {
         alert("Erro ao salvar alterações.");
         updateGlobalSummary();
@@ -12178,6 +12209,7 @@ function submitFormImagem(event) {
     valor,
     imposto,
     imagem_principal_id,
+    is_bonus: document.getElementById("imagem-bonus").checked ? 1 : 0,
   };
 
   fetch("inserir_imagem.php", {

@@ -419,6 +419,7 @@ $conn->close();
                     <div class="obra-filter-field"><label for="tipo_imagem">Tipo de imagem</label><select name="tipo_imagem" id="tipo_imagem" multiple>
                             <option value="0">Todos</option>
                         </select></div>
+                    <div class="obra-filter-field"><label for="classificacao_filtro">Classificação</label><select id="classificacao_filtro"><option value="">Todas as imagens</option><option value="0">Imagens regulares</option><option value="1">Imagens bônus</option></select></div>
                     <div class="obra-filter-field"><label for="subtipo_filtro">Subtipo</label><select id="subtipo_filtro" multiple></select></div>
                     <div class="obra-filter-field"><label for="antecipada_obra">Antecipada</label><select id="antecipada_obra" multiple size="2">
                             <option value="">Todas as imagens</option>
@@ -651,7 +652,7 @@ $conn->close();
                     <button type="button" class="obra-dashboard-card is-interactive" id="imagens-totais"
                         data-dashboard-card="imagens" aria-pressed="false" aria-controls="dashboardDetailImagens">
                         <span class="obra-dashboard-card-icon is-blue"><i class="fa-regular fa-images"></i></span>
-                        <span class="obra-dashboard-card-content"><span>Total de imagens</span><strong class="imagens-totais-texto" aria-label="Carregando total de imagens"></strong><small id="imagens-antecipadas" hidden></small></span>
+                        <span class="obra-dashboard-card-content"><span>Total de imagens</span><strong class="imagens-totais-texto" aria-label="Carregando total de imagens"></strong><small id="imagens-classificacao"></small><small id="imagens-antecipadas" hidden></small></span>
                         <i class="fa-solid fa-chevron-down obra-dashboard-card-chevron" aria-hidden="true"></i>
                     </button>
                     <button type="button" class="obra-dashboard-card is-interactive" id="dashboardPendenciasCard"
@@ -962,6 +963,8 @@ $conn->close();
 
                     <label for="nome-imagem">Nome da imagem:</label>
                     <input type="text" name="nome" id="nome-imagem">
+
+                    <label class="image-checkbox-field"><span>Imagem bônus</span><input type="checkbox" id="imagem-bonus"></label>
 
                     <label for="tipo-imagem">Tipo da imagem:</label>
                     <input type="text" name="tipo" id="tipo-imagem">

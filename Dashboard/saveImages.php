@@ -43,7 +43,8 @@ $sql = "UPDATE imagens_cliente_obra
         antecipada = ?,
         animacao = ?,
         clima = ?,
-        subtipo_id = ?
+        subtipo_id = ?,
+        is_bonus = COALESCE(?, is_bonus)
     WHERE idimagens_cliente_obra = ?";
 
 $stmt = $conn->prepare($sql);
@@ -57,6 +58,29 @@ if (!$stmt) {
 $success = true;
 $errors = [];
 foreach ($data as $idx => $image) {
+    // Uma alteração isolada de classificação não executa sincronizações operacionais.
+    if (isset($image['idimagem']) && array_key_exists('is_bonus', $image) && count($image) === 2) {
+        $bonusId = (int) $image['idimagem'];
+        $bonusValue = !empty($image['is_bonus']) ? 1 : 0;
+        if ($bonusId <= 0) {
+            $success = false;
+            $errors[] = "item $idx: idimagem inválido";
+            continue;
+        }
+        $bonusStmt = $conn->prepare('UPDATE imagens_cliente_obra SET is_bonus = ? WHERE idimagens_cliente_obra = ?');
+        if (!$bonusStmt) {
+            $success = false;
+            $errors[] = "item $idx: falha ao preparar classificação";
+            continue;
+        }
+        $bonusStmt->bind_param('ii', $bonusValue, $bonusId);
+        if (!$bonusStmt->execute()) {
+            $success = false;
+            $errors[] = "item $idx: falha ao atualizar classificação";
+        }
+        $bonusStmt->close();
+        continue;
+    }
     // Valida campos e aplica valores padrão
     $recebimento_arquivos = isset($image['recebimento_arquivos']) ? $image['recebimento_arquivos'] : null;
     $data_inicio = isset($image['data_inicio']) ? $image['data_inicio'] : null;
@@ -67,6 +91,7 @@ foreach ($data as $idx => $image) {
     $animacao = (isset($image['animacao']) && ($image['animacao'] == '1' || $image['animacao'] === 1)) ? 1 : 0;
     $clima = isset($image['clima']) ? $image['clima'] : null;
     $subtipo_id = (isset($image['subtipo_id']) && $image['subtipo_id'] !== '' && $image['subtipo_id'] !== null) ? (int)$image['subtipo_id'] : null;
+    $is_bonus = array_key_exists('is_bonus', $image) ? (!empty($image['is_bonus']) ? 1 : 0) : null;
     $has_imagem_principal_id = array_key_exists('imagem_principal_id', $image);
     $imagem_principal_id = dashboard_normalize_principal_id($image['imagem_principal_id'] ?? null);
     $idimagem = isset($image['idimagem']) ? (int)$image['idimagem'] : 0;
@@ -95,7 +120,7 @@ foreach ($data as $idx => $image) {
     if ($clima === null) $clima = '';
 
     // Tipos: recebimento_arquivos(s or null), data_inicio(s or null), prazo(s or null), imagem_nome(s), tipo_imagem(s), antecipada(i), animacao(i), clima(s), subtipo_id(i or null), idimagem(i)
-    if (!$stmt->bind_param("sssssiisii", $recebimento_arquivos, $data_inicio, $prazo, $imagem_nome, $tipo_imagem, $antecipada, $animacao, $clima, $subtipo_id, $idimagem)) {
+    if (!$stmt->bind_param("sssssiisiii", $recebimento_arquivos, $data_inicio, $prazo, $imagem_nome, $tipo_imagem, $antecipada, $animacao, $clima, $subtipo_id, $is_bonus, $idimagem)) {
         $errors[] = "bind_param falhou no item $idx: " . $stmt->error;
         $success = false;
         continue;

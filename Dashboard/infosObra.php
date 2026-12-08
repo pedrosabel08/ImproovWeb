@@ -67,6 +67,7 @@ $sqlObra = "SELECT
     o.*,
     cm.nome AS modelagem_complexidade_nome,
     COUNT(i.idimagens_cliente_obra) AS total_imagens,
+    SUM(CASE WHEN i.is_bonus = 1 THEN 1 ELSE 0 END) AS total_bonus,
     MAX(i.cliente_id) AS cliente_id,
     SUM(CASE WHEN i.antecipada = 1 THEN 1 ELSE 0 END) AS total_imagens_antecipadas,
     MIN(i.data_inicio) AS primeira_imagem_data_inicio,
@@ -258,6 +259,7 @@ $stmtValores->close();
 $sqlImagens = "SELECT
         ico.idimagens_cliente_obra AS imagem_id,
         ico.imagem_nome,
+        ico.is_bonus,
         s.nome_status AS imagem_status,
 		su.nome_substatus AS imagem_sub_status,
         su.nome_completo,

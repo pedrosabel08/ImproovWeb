@@ -12232,3 +12232,6 @@ button.obra-dashboard-card:active {
     flex: 0 0 auto;
   }
 }
+
+#tabela-obra td.imagem-bonus-cell { box-shadow: inset 3px 0 #9672bd; background-image: linear-gradient(90deg, rgba(139,92,180,.09), transparent 75%); }
+#tabela-obra .imagem-bonus-badge { background: #eee6f7; border-color: #d8c6eb; color: #68428b; }

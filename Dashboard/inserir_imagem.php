@@ -37,6 +37,7 @@ $data_inicio = $data['data_inicio'] ?? null;
 $prazo = $data['prazo'] ?? null;
 $tipo_imagem = $data['tipo'] ?? null;
 $antecipada = (isset($data['antecipada']) && ($data['antecipada'] == '1' || $data['antecipada'] === 1)) ? 1 : 0;
+$isBonus = !empty($data['is_bonus']) ? 1 : 0;
 $animacao = (isset($data['animacao']) && ($data['animacao'] == '1' || $data['animacao'] === 1)) ? 1 : 0;
 $clima = $data['clima'] ?? '';
 $imagemPrincipalId = dashboard_normalize_principal_id($data['imagem_principal_id'] ?? null);
@@ -90,8 +91,8 @@ try {
 }
 
 // Prepare safe INSERT using binded parameters (types mirror saveImages.php)
-$sql = "INSERT INTO imagens_cliente_obra (cliente_id, obra_id, imagem_nome, recebimento_arquivos, data_inicio, prazo, tipo_imagem, antecipada, animacao, clima, dias_trabalhados)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+$sql = "INSERT INTO imagens_cliente_obra (cliente_id, obra_id, imagem_nome, recebimento_arquivos, data_inicio, prazo, tipo_imagem, antecipada, animacao, clima, dias_trabalhados, is_bonus)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 $stmt = $conn->prepare($sql);
 if (!$stmt) {
@@ -101,7 +102,7 @@ if (!$stmt) {
 }
 
 // Bind types: i i s s s s s i i s i => "iisssssiisi"
-if (!$stmt->bind_param('iisssssiisi', $clienteId, $obraId, $imagem, $recebimento_arquivos, $data_inicio, $prazo, $tipo_imagem, $antecipada, $animacao, $clima, $dias_trabalhados)) {
+if (!$stmt->bind_param('iisssssiisii', $clienteId, $obraId, $imagem, $recebimento_arquivos, $data_inicio, $prazo, $tipo_imagem, $antecipada, $animacao, $clima, $dias_trabalhados, $isBonus)) {
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Falha ao bind_param: ' . $stmt->error]);
     exit;

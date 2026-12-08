@@ -400,8 +400,12 @@ function pendencias_operacionais_fotografico_plano_estado(mysqli $conn, int $obr
         return $resultado;
     }
 
-    $stmt = $conn->prepare(
-        "SELECT p.id, p.status,
+    $plans = $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['fotografico_planos'] ?? [];
+    if (array_key_exists($obraId, $plans)) {
+        $plano = $plans[$obraId];
+    } else {
+        $stmt = $conn->prepare(
+            "SELECT p.id, p.status,
                 COALESCE(p.responsavel_plano_id, pe.responsavel_id) AS responsavel_id,
                 c.nome_colaborador AS responsavel_nome
            FROM fotografico_plano p
@@ -420,14 +424,15 @@ function pendencias_operacionais_fotografico_plano_estado(mysqli $conn, int $obr
                      ELSE 2
                    END,
                    p.id DESC"
-    );
-    if (!$stmt) {
-        return $resultado;
+        );
+        if (!$stmt) {
+            return $resultado;
+        }
+        $stmt->bind_param('i', $obraId);
+        $stmt->execute();
+        $plano = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
     }
-    $stmt->bind_param('i', $obraId);
-    $stmt->execute();
-    $plano = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
     if (!$plano) {
         return $resultado;
     }
@@ -454,6 +459,20 @@ function pendencias_operacionais_fotografico_plano_estado(mysqli $conn, int $obr
  */
 function pendencias_operacionais_fotografico_requirement_estado(mysqli $conn, int $obraId): array
 {
+    $key = spl_object_id($conn);
+    if (empty($GLOBALS['MOTOR_REQUISITOS_CACHE'][$key]['snapshot'])) {
+        return pendencias_operacionais_fotografico_requirement_consultar($conn, $obraId);
+    }
+    $cache = &$GLOBALS['MOTOR_REQUISITOS_CACHE'][$key]['fotografico'];
+    if (!is_array($cache)) $cache = [];
+    if (!array_key_exists($obraId, $cache)) {
+        $cache[$obraId] = pendencias_operacionais_fotografico_requirement_consultar($conn, $obraId);
+    }
+    return $cache[$obraId];
+}
+
+function pendencias_operacionais_fotografico_requirement_consultar(mysqli $conn, int $obraId): array
+{
     $fotografico = pendencias_operacionais_fotografico_plano_estado($conn, $obraId);
     $resultado = array_merge($fotografico, [
         'possui_link' => false,
@@ -465,14 +484,20 @@ function pendencias_operacionais_fotografico_requirement_estado(mysqli $conn, in
         return $resultado;
     }
 
-    $stmt = $conn->prepare("SELECT NULLIF(TRIM(COALESCE(fotografico, '')), '') AS link FROM obra WHERE idobra = ? LIMIT 1");
-    if ($stmt) {
-        $stmt->bind_param('i', $obraId);
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-        $resultado['link'] = trim((string) ($row['link'] ?? ''));
+    $links = $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['fotografico_links'] ?? [];
+    if (array_key_exists($obraId, $links)) {
+        $resultado['link'] = trim((string) ($links[$obraId]['link'] ?? ''));
         $resultado['possui_link'] = $resultado['link'] !== '';
+    } else {
+        $stmt = $conn->prepare("SELECT NULLIF(TRIM(COALESCE(fotografico, '')), '') AS link FROM obra WHERE idobra = ? LIMIT 1");
+        if ($stmt) {
+            $stmt->bind_param('i', $obraId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            $resultado['link'] = trim((string) ($row['link'] ?? ''));
+            $resultado['possui_link'] = $resultado['link'] !== '';
+        }
     }
 
     if ($resultado['possui_link']) {

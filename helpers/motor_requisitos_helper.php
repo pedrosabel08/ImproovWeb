@@ -86,8 +86,8 @@ function motor_requisitos_resultado(
     // Não aplicável não significa liberada. A decisão precisa continuar
     // respeitando a compatibilidade legada ou o bloqueio seguro de configuração.
     $elegivel = $erroConfiguracao === null && empty($bloqueios) && $legacyLiberada;
-    $atendidos = count(array_filter($requisitos, static fn (array $i): bool => $i['estado'] === 'ATENDIDO'));
-    $pendentes = count(array_filter($requisitos, static fn (array $i): bool => $i['estado'] === 'NAO_ATENDIDO'));
+    $atendidos = count(array_filter($requisitos, static fn(array $i): bool => $i['estado'] === 'ATENDIDO'));
+    $pendentes = count(array_filter($requisitos, static fn(array $i): bool => $i['estado'] === 'NAO_ATENDIDO'));
 
     return [
         'politica_versao' => $aplicavel ? MOTOR_REQUISITOS_VERSAO : null,
@@ -193,6 +193,12 @@ function motor_requisitos_itens_projeto(mysqli $conn, int $checklistId): array
  * motor_requisitos_avaliar_funcao_imagem(); este cache apenas substitui reads
  * por tarefa por mapas indexados na requisição atual.
  */
+/** Opt-in read snapshot; mutation endpoints keep their existing fresh-read behavior. */
+function motor_requisitos_iniciar_snapshot(mysqli $conn): void
+{
+    $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)] = ['snapshot' => true];
+}
+
 function motor_requisitos_preparar_lote(mysqli $conn, array $funcaoImagemIds): void
 {
     $ids = array_values(array_unique(array_filter(array_map('intval', $funcaoImagemIds))));
@@ -306,6 +312,116 @@ function motor_requisitos_preparar_lote(mysqli $conn, array $funcaoImagemIds): v
     }
 
     $GLOBALS['MOTOR_REQUISITOS_CACHE'][$cacheKey] = $cache;
+    if (!empty($cache['snapshot'])) {
+        motor_requisitos_preparar_evidencias_lote($conn, array_filter($contexts));
+    }
+}
+
+/** Same evidence selections as the scalar readers, scoped to this read snapshot. */
+function motor_requisitos_preparar_evidencias_lote(mysqli $conn, array $contexts): void
+{
+    $cache = &$GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)];
+    $obras = array_unique(array_map(static fn($context) => (int) $context['obra_id'], $contexts));
+    $newChecklists = array_diff($obras, array_keys($cache['checklists'] ?? []));
+    if ($newChecklists) {
+        $in = implode(',', array_map('intval', $newChecklists));
+        foreach ($newChecklists as $obra) $cache['checklists'][$obra] = false;
+        $itemIds = [];
+        foreach (motor_requisitos_ler_evidencias($conn, "SELECT co.entity_id AS _obra, co.id, co.requirements_version, co.responsavel_id, c.nome_colaborador AS responsavel_nome FROM checklist_operacional co LEFT JOIN colaborador c ON c.idcolaborador=co.responsavel_id WHERE co.module_key='projeto' AND co.entity_type='obra' AND co.entity_id IN ($in)") as $row) {
+            $obra = (int) $row['_obra'];
+            unset($row['_obra']);
+            $cache['checklists'][$obra] = $row;
+            if (($row['requirements_version'] ?? null) === MOTOR_REQUISITOS_VERSAO && !array_key_exists((int) $row['id'], $cache['checklist_items'] ?? [])) {
+                $itemIds[] = (int) $row['id'];
+                $cache['checklist_items'][(int) $row['id']] = [];
+            }
+        }
+        if ($itemIds) {
+            $in = implode(',', $itemIds);
+            foreach (motor_requisitos_ler_evidencias($conn, "SELECT checklist_id, item_key, label, required, update_mode, done, done_by, done_at FROM checklist_operacional_item WHERE checklist_id IN ($in) ORDER BY checklist_id ASC,id ASC") as $row) {
+                $id = (int) $row['checklist_id'];
+                unset($row['checklist_id']);
+                $row['required'] = (int) $row['required'];
+                $row['done'] = (int) $row['done'];
+                $cache['checklist_items'][$id][(string) $row['item_key']] = $row;
+            }
+        }
+    }
+    $newObras = array_diff($obras, array_keys($cache['fotografico_links'] ?? []));
+    if ($newObras) {
+        $inObras = implode(',', array_map('intval', $newObras));
+        $links = $plans = array_fill_keys($newObras, null);
+        foreach (motor_requisitos_ler_evidencias($conn, "SELECT idobra, NULLIF(TRIM(COALESCE(fotografico,'')),'') AS link FROM obra WHERE idobra IN ($inObras)") as $row) $links[(int) $row['idobra']] = $row;
+        if (pendencias_operacionais_table_exists($conn, 'fotografico_plano')) {
+            $sql = "SELECT p.obra_id AS _obra, p.id, p.status, COALESCE(p.responsavel_plano_id,pe.responsavel_id) AS responsavel_id, c.nome_colaborador AS responsavel_nome FROM fotografico_plano p LEFT JOIN fotografico_pendencia pe ON pe.id=(SELECT pe2.id FROM fotografico_pendencia pe2 WHERE pe2.plano_id=p.id AND pe2.status='ABERTA' ORDER BY pe2.id DESC LIMIT 1) LEFT JOIN colaborador c ON c.idcolaborador=COALESCE(p.responsavel_plano_id,pe.responsavel_id) WHERE p.obra_id IN ($inObras) ORDER BY CASE WHEN UPPER(p.status) NOT IN ('CONCLUIDO','CANCELADO') THEN 0 WHEN UPPER(p.status)='CONCLUIDO' THEN 1 ELSE 2 END,p.id DESC";
+            foreach (motor_requisitos_ler_evidencias($conn, $sql) as $row) {
+                $obra = (int) $row['_obra'];
+                unset($row['_obra']);
+                if ($plans[$obra] === null) $plans[$obra] = $row;
+            }
+        }
+        $cache['fotografico_links'] = ($cache['fotografico_links'] ?? []) + $links;
+        $cache['fotografico_planos'] = ($cache['fotografico_planos'] ?? []) + $plans;
+    }
+    $renders = $finals = $deliveries = $facades = [];
+    foreach ($contexts as $context) {
+        $function = (int) $context['funcao_id'];
+        $image = (int) $context['imagem_id'];
+        $principal = (int) ($context['imagem_principal_id'] ?? 0);
+        $dependency = $function === 5 || !$principal ? $image : $principal;
+        $status = (int) ($dependency === $image ? $context['imagem_status_id'] : $context['imagem_principal_status_id']);
+        $obra = (int) $context['obra_id'];
+        $type = mb_strtolower(trim((string) ($dependency === $image ? $context['tipo_imagem'] : $context['imagem_principal_tipo_imagem'])), 'UTF-8');
+        if ($function === 5) $renders[$image . ':' . $status] = [$image, $status];
+        if ($function === 6) {
+            $finals[$dependency] = $dependency;
+            $deliveries[$obra . ':' . $dependency . ':' . $status] = [$obra, $dependency, $status];
+        }
+        if (($function === 4 && $type === 'fachada') || ($function === 3 && $type === 'imagem externa')) $facades[$obra] = $obra;
+    }
+    $specs = [
+        'renders' => [$renders, ['_image', '_status'], "SELECT r.imagem_id AS _image, r.status_id AS _status, r.idrender_alta, r.status, r.responsavel_id, c.nome_colaborador FROM render_alta r LEFT JOIN colaborador c ON c.idcolaborador=r.responsavel_id WHERE (r.imagem_id,r.status_id) IN (%s) AND r.excluido_em IS NULL ORDER BY r.idrender_alta DESC"],
+        'finalizacoes' => [$finals, ['_image'], "SELECT fi.imagem_id AS _image, fi.idfuncao_imagem, fi.status, fi.colaborador_id, fi.requires_file_upload, fi.file_uploaded_at, c.nome_colaborador, f.nome_funcao, ico.imagem_nome FROM funcao_imagem fi JOIN funcao f ON f.idfuncao=fi.funcao_id JOIN imagens_cliente_obra ico ON ico.idimagens_cliente_obra=fi.imagem_id LEFT JOIN colaborador c ON c.idcolaborador=fi.colaborador_id WHERE fi.imagem_id IN (%s) AND fi.funcao_id IN (4,7) ORDER BY CASE WHEN fi.funcao_id=4 THEN 0 ELSE 1 END, fi.idfuncao_imagem ASC"],
+        'entregas' => [$deliveries, ['_obra', '_image', '_status'], "SELECT e.obra_id AS _obra, ei.imagem_id AS _image, e.status_id AS _status, e.id AS entrega_id, ei.id AS entrega_item_id, e.data_prevista FROM entregas e JOIN entregas_itens ei ON ei.entrega_id=e.id WHERE (e.obra_id,ei.imagem_id,e.status_id) IN (%s) AND (e.arquivada IS NULL OR e.arquivada=0) ORDER BY e.id DESC, ei.id DESC"],
+        'fachadas' => [$facades, ['_obra'], "SELECT ico.obra_id AS _obra, fi.idfuncao_imagem, fi.imagem_id, fi.funcao_id, fi.status, fi.colaborador_id, fi.requires_file_upload, fi.file_uploaded_at, c.nome_colaborador, f.nome_funcao, ico.imagem_nome FROM imagens_cliente_obra ico JOIN funcao_imagem fi ON fi.imagem_id=ico.idimagens_cliente_obra AND fi.funcao_id=2 LEFT JOIN colaborador c ON c.idcolaborador=fi.colaborador_id JOIN funcao f ON f.idfuncao=fi.funcao_id WHERE ico.obra_id IN (%s) AND LOWER(TRIM(ico.tipo_imagem))='fachada' ORDER BY ico.idimagens_cliente_obra ASC, fi.idfuncao_imagem ASC"],
+    ];
+    foreach ($specs as $name => [$keys, $keyColumns, $sql]) {
+        $loaded = $cache['evidencias'][$name] ?? [];
+        $new = array_diff_key($keys, $loaded);
+        if (!$new) continue;
+        $in = implode(',', array_map(static fn($key) => is_array($key) ? '(' . implode(',', array_map('intval', $key)) . ')' : (string) (int) $key, array_values($new)));
+        $rows = motor_requisitos_ler_evidencias($conn, sprintf($sql, $in));
+        $map = array_fill_keys(array_keys($new), null);
+        foreach ($rows as $row) {
+            $key = implode(':', array_map(static fn($column) => (int) $row[$column], $keyColumns));
+            foreach ($keyColumns as $column) unset($row[$column]);
+            if (array_key_exists($key, $map) && $map[$key] === null) $map[$key] = $row;
+        }
+        if ($name === 'entregas') {
+            $missing = array_filter($new, static fn($tuple, $key) => $map[$key] === null && min($tuple) > 0, ARRAY_FILTER_USE_BOTH);
+            if ($missing) {
+                $in = implode(',', array_map(static fn($key) => '(' . implode(',', $key) . ')', array_values($missing)));
+                $fallback = "SELECT e.obra_id AS _obra, v.imagem_id AS _image, e.status_id AS _status, e.id AS entrega_id, v.id AS entrega_item_id, e.data_prevista FROM entregas e JOIN entregas_p00_versoes v ON v.entrega_id=e.id WHERE (e.obra_id,v.imagem_id,e.status_id) IN ($in) AND COALESCE(e.tipo_entrega,'PADRAO')='P00' AND (e.arquivada IS NULL OR e.arquivada=0) ORDER BY e.id DESC,v.id DESC";
+                foreach (motor_requisitos_ler_evidencias($conn, $fallback) as $row) {
+                    $key = $row['_obra'] . ':' . $row['_image'] . ':' . $row['_status'];
+                    unset($row['_obra'], $row['_image'], $row['_status']);
+                    if ($map[$key] === null) $map[$key] = $row;
+                }
+            }
+            foreach ($new as $key => $tuple) if (min($tuple) <= 0) $map[$key] = null;
+        }
+        $cache['evidencias'][$name] = $loaded + $map;
+    }
+}
+
+function motor_requisitos_ler_evidencias(mysqli $conn, string $sql): array
+{
+    // Native prepared results retain the same numeric types as the scalar readers.
+    $stmt = $conn->prepare($sql);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return $rows;
 }
 
 function motor_requisitos_contexto_lote(mysqli $conn, int $funcaoImagemId): ?array
@@ -593,6 +709,8 @@ function motor_requisitos_predecessora_anterior_existente(mysqli $conn, int $ima
 
 function motor_requisitos_modelagem_base_fachada(mysqli $conn, int $obraId): ?array
 {
+    $map = $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['evidencias']['fachadas'] ?? [];
+    if (array_key_exists($obraId, $map)) return $map[$obraId];
     // Exceção de negócio: Finalização de Fachada e Composição de Imagem Externa
     // usam a primeira Modelagem de Fachada cadastrada na obra como evidência-base.
     $stmt = $conn->prepare(
@@ -782,6 +900,8 @@ function motor_requisitos_fotografico(mysqli $conn, int $obraId): array
 
 function motor_requisitos_finalizacao_da_imagem(mysqli $conn, int $imagemId): ?array
 {
+    $map = $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['evidencias']['finalizacoes'] ?? [];
+    if (array_key_exists($imagemId, $map)) return $map[$imagemId];
     // Retorna a Finalização (ou Planta Humanizada) da imagem informada. O filtro
     // por imagem é essencial porque Alteração depende do arquivo da sua própria imagem.
     $stmt = $conn->prepare(
@@ -804,6 +924,9 @@ function motor_requisitos_finalizacao_da_imagem(mysqli $conn, int $imagemId): ?a
 
 function motor_requisitos_entrega_registrada_na_etapa(mysqli $conn, int $obraId, int $imagemId, int $statusId): ?array
 {
+    $map = $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['evidencias']['entregas'] ?? [];
+    $key = $obraId . ':' . $imagemId . ':' . $statusId;
+    if (array_key_exists($key, $map)) return $map[$key];
     if ($obraId <= 0 || $imagemId <= 0 || $statusId <= 0) {
         return null;
     }
@@ -915,7 +1038,9 @@ function motor_requisitos_avaliar_funcao_imagem(mysqli $conn, int $funcaoImagemI
     // os dados da imagem principal. Os dados da principal são necessários às
     // regras já existentes de Finalização de imagens secundárias.
     $context = motor_requisitos_contexto_lote($conn, $funcaoImagemId);
-    if (!$context) {
+    $snapshotCache = $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)] ?? [];
+    $contextPrepared = !empty($snapshotCache['snapshot']) && array_key_exists($funcaoImagemId, $snapshotCache['contexts'] ?? []);
+    if (!$context && !$contextPrepared) {
         $stmt = $conn->prepare(
             "SELECT fi.idfuncao_imagem, fi.imagem_id, fi.funcao_id, fi.status, fi.colaborador_id AS tarefa_responsavel_id,
                 f.nome_funcao,
@@ -1066,17 +1191,23 @@ function motor_requisitos_avaliar_funcao_imagem(mysqli $conn, int $funcaoImagemI
         $imagemStatusId = $statusImagemDependenciasId;
         // Busca o render mais recente, ativo e na etapa atual da imagem. O
         // status dele é a evidência do requisito "Render aprovado".
-        $stmtRender = $conn->prepare(
-            "SELECT r.idrender_alta, r.status, r.responsavel_id, c.nome_colaborador
+        $renderMap = $GLOBALS['MOTOR_REQUISITOS_CACHE'][spl_object_id($conn)]['evidencias']['renders'] ?? [];
+        $renderKey = $imagemDependenciasId . ':' . $imagemStatusId;
+        if (array_key_exists($renderKey, $renderMap)) {
+            $render = $renderMap[$renderKey];
+        } else {
+            $stmtRender = $conn->prepare(
+                "SELECT r.idrender_alta, r.status, r.responsavel_id, c.nome_colaborador
                FROM render_alta r
                LEFT JOIN colaborador c ON c.idcolaborador = r.responsavel_id
               WHERE r.imagem_id = ? AND r.status_id = ? AND r.excluido_em IS NULL
               ORDER BY r.idrender_alta DESC LIMIT 1"
-        );
-        $stmtRender->bind_param('ii', $imagemDependenciasId, $imagemStatusId);
-        $stmtRender->execute();
-        $render = $stmtRender->get_result()->fetch_assoc();
-        $stmtRender->close();
+            );
+            $stmtRender->bind_param('ii', $imagemDependenciasId, $imagemStatusId);
+            $stmtRender->execute();
+            $render = $stmtRender->get_result()->fetch_assoc();
+            $stmtRender->close();
+        }
         $renderAprovado = $render && mb_strtolower((string) ($render['status'] ?? ''), 'UTF-8') === 'aprovado';
         $requisitos[] = motor_requisitos_item('render_aprovado', 'Render aprovado', 'PRODUCAO', $renderAprovado ? 'ATENDIDO' : 'NAO_ATENDIDO', true, 'Render', $render ? (int) $render['idrender_alta'] : null, '/ImproovWeb/Render/index.php', motor_requisitos_metadados_origem(null, [
             'responsavel_id' => $render['responsavel_id'] ?? null,

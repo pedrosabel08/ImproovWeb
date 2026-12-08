@@ -184,3 +184,5 @@ ALMA/scripts/reports
 /.tmp*/
 
 /scripts/now_bio_119/
+
+/tmp/

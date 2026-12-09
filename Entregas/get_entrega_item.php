@@ -15,6 +15,7 @@ require_once __DIR__ . '/review_cobranca_lib.php';
 require_once __DIR__ . '/p00_delivery_helpers.php';
 require_once __DIR__ . '/prazo_entrega_helper.php';
 require_once __DIR__ . '/../helpers/planejamento_alteracao_helper.php';
+require_once __DIR__ . '/render_ef_entrega_helper.php';
 
 improov_p00_ensure_schema($conn);
 entregas_ensure_data_recebimento_schema($conn);
@@ -84,6 +85,7 @@ try {
         $stmt2->close();
     } else {
         // buscar itens da entrega
+        $renderEfAtendido = entrega_render_ef_resolucao_atendida_sql($conn);
         $sql2 = "SELECT
                     ei.id,
                     ei.imagem_id,
@@ -92,8 +94,11 @@ try {
                     i.status_id AS ciclo_atual,
                     ei.status,
                     ss.nome_substatus,
-                    i.substatus_id
+                    i.substatus_id,
+                    $renderEfAtendido AS render_ef_resolucao_atendida
                 FROM entregas_itens ei
+                JOIN entregas e ON e.id = ei.entrega_id
+                JOIN status_imagem s ON s.idstatus = e.status_id
                 INNER JOIN imagens_cliente_obra i
                     ON ei.imagem_id = i.idimagens_cliente_obra
                 LEFT JOIN substatus_imagem ss

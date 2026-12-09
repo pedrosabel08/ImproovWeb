@@ -4,6 +4,7 @@ require_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/review_cobranca_lib.php';
 require_once __DIR__ . '/p00_delivery_helpers.php';
 require_once __DIR__ . '/prazo_entrega_helper.php';
+require_once __DIR__ . '/render_ef_entrega_helper.php';
 
 improov_p00_ensure_schema($conn);
 entregas_ensure_data_recebimento_schema($conn);
@@ -19,6 +20,7 @@ $conditions_standard = $conditions;
 $conditions_standard[] = "(e.tipo_entrega IS NULL OR e.tipo_entrega <> 'P00')";
 $where_standard = "WHERE " . implode(" AND ", $conditions_standard);
 
+$renderEfAtendido = entrega_render_ef_resolucao_atendida_sql($conn);
 $sql = "
     SELECT
         e.id,
@@ -66,6 +68,7 @@ $sql = "
             CASE
                 WHEN (
                     ei.status = 'Entrega pendente'
+                    OR $renderEfAtendido
                     OR (
                         ss.nome_substatus IN ('RVW', 'DRV')
                         AND i.status_id = e.status_id

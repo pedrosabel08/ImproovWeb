@@ -709,7 +709,7 @@ document.addEventListener("DOMContentLoaded", () => {
               )),
         );
       const status =
-        row.dataset.substatusNome === "rvw_done"
+        row.dataset.substatusNome === "rvw_done" && row.dataset.renderEfAtendido !== "1"
           ? "RVW_DONE"
           : row.dataset.deliveryStatus;
       row.hidden = !(
@@ -759,7 +759,7 @@ document.addEventListener("DOMContentLoaded", () => {
         img.tipo_imagem || "Sem tipo",
       );
       const status =
-        row.dataset.substatusNome === "rvw_done"
+        row.dataset.substatusNome === "rvw_done" && row.dataset.renderEfAtendido !== "1"
           ? "RVW_DONE"
           : row.dataset.deliveryStatus;
       options.status.set(status, status);
@@ -1974,8 +1974,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const ns = statusStr.toLowerCase();
         const nsub = substatusStr.toLowerCase();
+        const renderEfAtendido = Number(img.render_ef_resolucao_atendida) === 1 && !STATUS_ENTREGUE.has(ns);
+        div.dataset.renderEfAtendido = renderEfAtendido ? "1" : "0";
 
         const isPendente =
+          renderEfAtendido ||
           STATUS_PENDENTE.has(ns) ||
           (SUBSTATUS_PENDENTE.has(nsub) && !STATUS_ENTREGUE.has(ns));
         const isEntregue = STATUS_ENTREGUE.has(ns) && !isPendente;
@@ -1988,7 +1991,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const disabled = isEntregue && !isRvw ? "disabled" : "";
 
         let statusLabel;
-        if (nsub === "rvw_done") {
+        if (renderEfAtendido) {
+          statusLabel = '<span class="entregue">✅ Pendente</span>';
+        } else if (nsub === "rvw_done") {
           statusLabel =
             '<span class="entregue substatus-rvw-done">RVW_DONE</span>';
         } else if (nsub === "pre_alt") {
@@ -2006,7 +2011,9 @@ document.addEventListener("DOMContentLoaded", () => {
           statusLabel = `<span class="entregue production-stage-badge"><i class="fa-solid ${deliveryStageIcons[stageCode] || deliveryStageIcons.INDEFINIDA}" aria-hidden="true"></i>${escapeHtml(img.producao?.atual?.nome || "Etapa a confirmar")}</span>`;
         }
         div.dataset.deliveryStatus =
-          nsub === "rvw_done"
+          renderEfAtendido
+            ? "Pendente de entrega"
+            : nsub === "rvw_done"
             ? "RVW_DONE"
             : nsub === "pre_alt"
               ? "PRE_ALT"
@@ -2028,7 +2035,7 @@ document.addEventListener("DOMContentLoaded", () => {
             <input type="checkbox" class="entrega-item-checkbox" aria-label="Selecionar ${escapeHtml(img.nome)}" id="img-item-${img.id}" value="${img.id}" ${checked} ${disabled} data-imagem-id="${img.imagem_id}">
                 <div class="delivery-image-description">
                   <label class="imagem_nome" role="button" tabindex="0" data-imagem-id="${img.imagem_id}">${escapeHtml(img.nome)}</label>
-                  <span class="delivery-image-production">${(img.producao?.simultaneas || []).map((e) => `<strong class="delivery-stage-name" data-production-stage="${escapeHtml(e.codigo)}">${escapeHtml(e.nome)}</strong>: ${escapeHtml(e.situacao_nome)}`).join(" / ")}${img.tipo_imagem ? ` · ${escapeHtml(img.tipo_imagem)}` : ""}</span>
+                  <span class="delivery-image-production">${renderEfAtendido ? "Já foi renderizada em alta anteriormente" : (img.producao?.simultaneas || []).map((e) => `<strong class="delivery-stage-name" data-production-stage="${escapeHtml(e.codigo)}">${escapeHtml(e.nome)}</strong>: ${escapeHtml(e.situacao_nome)}`).join(" / ")}${img.tipo_imagem ? ` · ${escapeHtml(img.tipo_imagem)}` : ""}</span>
                 </div>
                 ${statusLabel}
             `;

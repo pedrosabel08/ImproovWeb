@@ -3,6 +3,7 @@
 require_once __DIR__ . '/pendencias_operacionais_helper.php';
 require_once __DIR__ . '/flow_block_helper.php';
 require_once __DIR__ . '/flow_review_aprovacao_helper.php';
+require_once __DIR__ . '/liberacao_excepcional_helper.php';
 
 if (!defined('MOTOR_REQUISITOS_VERSAO')) {
     define('MOTOR_REQUISITOS_VERSAO', 'PROJECT_REQUIREMENTS_V1');
@@ -1316,6 +1317,7 @@ function motor_requisitos_avaliar_funcao_imagem(mysqli $conn, int $funcaoImagemI
 
     $fallbackResponsavelId = (int) ($checklist['responsavel_id'] ?? 0);
     foreach ($requisitos as &$requisito) {
+        $requisito = flow_excecao_aplicar($conn, $funcaoImagemId, $requisito);
         if ($usaImagemPrincipal) {
             $requisito['origem_imagem_id'] = $imagemDependenciasId;
             $requisito['origem_imagem_nome'] = (string) ($context['imagem_principal_nome'] ?? '');

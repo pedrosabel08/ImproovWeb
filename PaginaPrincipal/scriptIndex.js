@@ -6000,11 +6000,10 @@ function abrirSidebar(
       const requisitosPendentes = requisitosDetalhe.filter(
         (requisito) => String(requisito.estado || "") === "NAO_ATENDIDO",
       );
+      const aguardandoInicio = ["não iniciado", "nao iniciado", "ajuste"].includes(String(funcao.status || "").toLowerCase());
       if (
         requisitosAvaliacao.aplicavel &&
-        ["não iniciado", "nao iniciado"].includes(
-          String(funcao.status || "").toLowerCase(),
-        )
+        (aguardandoInicio || requisitosDetalhe.some((item) => item.excecao?.liberacao))
       ) {
         const requisitosCard = document.createElement("section");
         requisitosCard.id = "tp-dependencies-section";
@@ -6015,8 +6014,8 @@ function abrirSidebar(
           <div class="tp-requirements-header">
             <div>
               <span class="tp-section-label">Estado da tarefa</span>
-              <h3><i class="${requisitosPendentes.length ? "ri-error-warning-line" : "ri-checkbox-circle-line"}"></i> ${requisitosPendentes.length ? "Não pode iniciar" : "Pronta para iniciar"}</h3>
-              <p>${requisitosPendentes.length ? "Existem requisitos obrigatórios que ainda precisam ser resolvidos." : "Todos os requisitos obrigatórios foram atendidos."}</p>
+              <h3><i class="${requisitosPendentes.length ? "ri-error-warning-line" : "ri-checkbox-circle-line"}"></i> ${aguardandoInicio ? (requisitosPendentes.length ? "Não pode iniciar" : "Pronta para iniciar") : "Requisitos da tarefa"}</h3>
+              <p>${requisitosPendentes.length ? "Existem requisitos que ainda precisam ser resolvidos." : "Os requisitos estão atendidos ou liberados por exceção."}</p>
             </div>
             <strong>${requisitosPendentes.length}</span></strong>
           </div>
@@ -6040,7 +6039,12 @@ function abrirSidebar(
                 const sourceAction = requisito.url_acao
                   ? `<a class="tp-requirement-action is-secondary" href="${escapeKanbanText(requisito.url_acao)}"><i class="ri-external-link-line"></i> Abrir origem</a>`
                   : "";
-                const statusLabel =
+                const exception = requisito.excecao;
+                const release = exception?.liberacao;
+                const exceptionAction = data.pode_gerir_excecoes && exception && (release || aguardandoInicio)
+                  ? `<button type="button" class="tp-requirement-action is-secondary" data-exception-index="${index}" aria-label="${release ? "Revogar liberação excepcional" : "Liberar impedimento por exceção"}" title="${release ? "Revogar liberação excepcional" : "Liberar impedimento por exceção"}"><i class="${release ? "ri-lock-line" : "ri-lock-unlock-line"}"></i></button>`
+                  : "";
+                const statusLabel = release ? "Liberado por exceção" :
                   estado === "ATENDIDO"
                     ? "Concluído"
                     : estado === "NAO_ATENDIDO"
@@ -6060,15 +6064,43 @@ function abrirSidebar(
                     <span>
                       <strong>${escapeKanbanText(requisito.label || "Requisito")}</strong>
                       <small>${escapeKanbanText(requisito.tipo || "")} · ${escapeKanbanText(requisito.origem || "")}${escapeKanbanText(origemDetalhe)}</small>
+                      ${release ? `<small>Por ${escapeKanbanText(release.gestor || "gestor")} · ${escapeKanbanText(release.liberado_em || "")} · ${escapeKanbanText(release.motivo || "")}</small>` : ""}
                     </span>
                     <em>${statusLabel}</em>
-                    <div class="tp-requirement-actions">${flowBlockAction}</div>
+                    <div class="tp-requirement-actions">${flowBlockAction}${exceptionAction}</div>
                   </div>`;
               })
               .join("")}
           </div>
         `;
         tpMain.appendChild(requisitosCard);
+        requisitosCard.querySelectorAll("[data-exception-index]").forEach((button) => {
+          button.addEventListener("click", async () => {
+            const requirement = requisitosDetalhe[Number(button.dataset.exceptionIndex)];
+            const exception = requirement?.excecao;
+            if (!exception) return;
+            const action = exception.liberacao ? "revogar" : "liberar";
+            const reason = window.prompt(action === "liberar" ? "Por que este impedimento pode ser liberado por exceção?" : "Por que esta liberação deve ser revogada?");
+            if (reason === null) return;
+            if (reason.trim().length < 5 || reason.trim().length > 2000) {
+              window.alert("Informe um motivo entre 5 e 2000 caracteres.");
+              return;
+            }
+            button.disabled = true;
+            try {
+              const response = await fetch("PaginaPrincipal/liberacao_dependencia.php", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ tarefa_id: Number(idFuncao), predecessora_id: exception.predecessora_id, ajuste_historico_id: exception.ajuste_historico_id, acao: action, motivo: reason.trim() }),
+              });
+              const result = await response.json();
+              if (!response.ok || !result.ok) throw new Error(result.message || "Não foi possível salvar a liberação.");
+              await abrirSidebar(idFuncao, idImagem, nomeObra, isAnimacao, { focusDependencies: true });
+            } catch (error) {
+              window.alert(error.message || "Não foi possível salvar a liberação.");
+              button.disabled = false;
+            }
+          });
+        });
         if (options.focusDependencies) {
           requestAnimationFrame(() => {
             requisitosCard.scrollIntoView({

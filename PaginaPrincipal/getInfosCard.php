@@ -5,6 +5,7 @@ header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type");
 
+require_once __DIR__ . '/../config/session_bootstrap.php';
 require_once __DIR__ . '/../conexao.php';
 require_once __DIR__ . '/../helpers/motor_requisitos_helper.php';
 require_once __DIR__ . '/../helpers/tarefa_planejamento_contexto_helper.php';
@@ -484,6 +485,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
         "obra_links" => $obra_links ?? [],
         "observacoes_obra" => $observacoes_obra,
         "requisitos" => $avaliacaoRequisitos,
+        "pode_gerir_excecoes" => !empty($_SESSION['logado']) && flow_block_is_manager(),
         "planejamento" => $contextoPlanejamento,
 
     ], JSON_UNESCAPED_UNICODE);

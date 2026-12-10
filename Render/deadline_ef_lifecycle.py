@@ -97,7 +97,7 @@ def needs_analysis(prior, dependencies, now=None):
 def validate_current_source(cursor, request):
     """Re-read the current business revision under the submission image lock."""
     cursor.execute(
-        "SELECT i.*,i.idimagens_cliente_obra imagem_id,o.nomenclatura FROM imagens_cliente_obra i JOIN obra o ON o.idobra=i.obra_id WHERE i.idimagens_cliente_obra=%s FOR UPDATE",
+        "SELECT i.*,i.idimagens_cliente_obra imagem_id,o.nomenclatura,o.status_obra FROM imagens_cliente_obra i JOIN obra o ON o.idobra=i.obra_id WHERE i.idimagens_cliente_obra=%s FOR UPDATE",
         (request["imagem_id"],),
     )
     image = cursor.fetchone()
@@ -132,6 +132,19 @@ def validate_current_source(cursor, request):
         raise RuntimeError(
             "O MAX final vigente foi substituído. Prepare e autorize novamente."
         )
+    if request.get("preparacao_origem") == "MANUAL_ALTA":
+        from deadline_ef_automatic import context_hash
+
+        image["preparacao_origem"] = "MANUAL_ALTA"
+        image["etapa_solicitada_id"] = request.get("etapa_solicitada_id") or image["status_id"]
+        if int(image.get("status_obra") or 0) != 0 or str(image.get("tipo_imagem") or "").strip().casefold() == "planta humanizada":
+            raise RuntimeError("A obra ou o tipo da imagem não permite esta preparação.")
+        if context_hash(image, renders, attempts, files) != request.get("contexto_sha256"):
+            raise RuntimeError("O contexto da solicitação manual mudou. Prepare e autorize novamente.")
+        cursor.execute("SELECT estado FROM render_ef_preparacoes WHERE solicitacao_id=%s AND preparacao_origem='MANUAL_ALTA'", (request["id"],))
+        preparations = list(cursor.fetchall())
+        if not preparations or any(p["estado"] in {"DESCARTADO", "INVALIDADO", "CANCELADO", "DISPENSADO", "NAO_APLICAVEL", "RENDER_EXISTENTE"} for p in preparations):
+            raise RuntimeError("Preparação manual encerrada; autorização não é mais válida.")
     if request.get("preparacao_origem") == "AUTOMATICA":
         from deadline_ef_automatic import context_hash, validate_delivery_context
 
@@ -196,7 +209,6 @@ def equivalent_render(
             "VINCULADA",
             "EM_ANDAMENTO",
             "EM_APROVACAO",
-            "APROVADA",
         }:
             try:
                 plan = json.loads(request.get("plano_json") or "{}")
@@ -227,7 +239,7 @@ def equivalent_render(
     except ValueError:
         return None
     for render in renders:
-        if render.get("stage_name", "").upper() != "EF" or render.get("excluido_em"):
+        if render.get("stage_name", "").upper() != "EF" or render.get("excluido_em") or render.get("finalidade") == "ALTA_MANUAL":
             continue
         try:
             if render["status"] == "Aprovado":

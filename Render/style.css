@@ -1623,6 +1623,11 @@ body {
   margin: 0 0 6px;
   font-size: 20px;
 }
+.manual-high-image { display:flex; gap:12px; padding:14px 0; border-bottom:1px solid var(--border-modal); text-align:left; cursor:pointer; }
+.manual-high-image > div { min-width:0; overflow-wrap:anywhere; }
+.manual-high-image small { display:block; margin-top:5px; color:var(--text-secondary); line-height:1.5; }
+.manual-high-image input { flex:0 0 auto; align-self:flex-start; margin-top:4px; }
+#manualHighFeedback { white-space:pre-line; overflow-wrap:anywhere; }
 .render-ef-dialog p {
   margin: 0;
   line-height: 1.5;

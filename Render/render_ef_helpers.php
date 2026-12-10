@@ -82,15 +82,17 @@ function render_ef_revision(?array $file): ?string
 
 function render_ef_approval_candidates(mysqli $conn, int $image, ?array $latest, bool $history = false): array
 {
+    $purposeReady = (bool)render_ef_rows($conn, "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='render_alta' AND COLUMN_NAME='finalidade'");
+    $productive = $purposeReady ? " AND r.finalidade='PRODUCAO'" : '';
     $rows = render_ef_rows($conn, "SELECT rt.id,rt.render_id,rt.numero_tentativa,rt.deadline_job_id,rt.status,rt.vinculado_em,rt.encerrado_em,
         r.tentativa_aprovada_id,r.deadline_job_id current_job,s.id snapshot_id,s.normalizado_json,st.nome_status stage_name
         FROM render_tentativas rt JOIN render_alta r ON r.idrender_alta=rt.render_id AND r.imagem_id=rt.imagem_id
         LEFT JOIN status_imagem st ON st.idstatus=r.status_id
         LEFT JOIN render_job_snapshots s ON s.tentativa_id=rt.id AND s.imagem_id=rt.imagem_id AND s.deadline_job_id=rt.deadline_job_id
         WHERE rt.imagem_id=? AND r.status='Aprovado' AND r.excluido_em IS NULL AND rt.deadline_job_id IS NOT NULL
-        AND (rt.status='APROVADA' OR rt.motivo_encerramento='APROVADA_NO_FLOW') ORDER BY rt.id", 'i', [$image]);
+        AND (rt.status='APROVADA' OR rt.motivo_encerramento='APROVADA_NO_FLOW') $productive ORDER BY rt.id", 'i', [$image]);
     // Same business revision rule as approved_version_renders (never the upload name).
-    $stages = array_column(render_ef_rows($conn, "SELECT st.nome_status FROM render_alta r JOIN status_imagem st ON st.idstatus=r.status_id WHERE r.imagem_id=? AND r.status='Aprovado' AND r.excluido_em IS NULL", 'i', [$image]), 'nome_status');
+    $stages = array_column(render_ef_rows($conn, "SELECT st.nome_status FROM render_alta r JOIN status_imagem st ON st.idstatus=r.status_id WHERE r.imagem_id=? AND r.status='Aprovado' AND r.excluido_em IS NULL $productive", 'i', [$image]), 'nome_status');
     $versioned = array_values(array_filter($stages, static fn ($s) => preg_match('/^[RP]\d{2,}$/D', strtoupper($s ?? ''))));
     usort($versioned, static fn ($a, $b) => [str_starts_with(strtoupper($b), 'R'),(int)substr($b, 1)] <=> [str_starts_with(strtoupper($a), 'R'),(int)substr($a, 1)]);
     $revision = $versioned[0] ?? null;
@@ -113,7 +115,7 @@ function render_ef_public_request(?array $request): ?array
     }
     $plan = json_decode((string)$request['plano_json'], true) ?: [];
     $request['plan_hash'] = hash('sha256', (string)$request['plano_json']);
-    $request['plan'] = array_intersect_key($plan, array_flip(['origin','scene','snapshot_id','approved_attempt_id','snapshot_sha256','file_confirmation','old_width','old_height','width','height','camera','renderer','max_version','frames','destination','job_name','outputs','rounding','generic','parameter_sources','blockers']));
+    $request['plan'] = array_intersect_key($plan, array_flip(['origin','source_revision','etapa_solicitada_nome','scene','snapshot_id','approved_attempt_id','snapshot_sha256','file_confirmation','old_width','old_height','width','height','camera','renderer','max_version','frames','destination','job_name','outputs','rounding','generic','parameter_sources','blockers']));
     unset($request['plano_json'], $request['configuracao_json'], $request['worker_id']);
     return $request;
 }

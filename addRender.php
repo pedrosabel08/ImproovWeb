@@ -2,6 +2,7 @@
 require_once __DIR__ . '/config/session_bootstrap.php';
 include 'conexao.php';
 require_once __DIR__ . '/Render/deadline_flow.php';
+require_once __DIR__ . '/helpers/render_finalidade_helper.php';
 // session_start();
 header('Content-Type: application/json');
 
@@ -48,6 +49,7 @@ function clear_requires_render_send_for_render(mysqli $conn, int $imagem_id, int
                  FROM render_alta ra
                  WHERE ra.imagem_id = fi.imagem_id
                    AND ra.status_id = ?
+                   AND " . flow_render_productive_sql($conn, 'ra') . "
                    AND COALESCE(ra.status, '') <> 'Arquivado'
                  LIMIT 1
             )"
@@ -105,7 +107,7 @@ if ($notificar && $finalizador_id) {
 
         // Cria um render novo ou reativa o registro lógico arquivado.
         $stmt_existing = $conn->prepare(
-            "SELECT idrender_alta, status FROM render_alta WHERE imagem_id = ? AND status_id = ? LIMIT 1"
+            "SELECT idrender_alta, status FROM render_alta WHERE imagem_id = ? AND status_id = ? AND " . flow_render_productive_sql($conn) . " LIMIT 1"
         );
         $stmt_existing->bind_param('ii', $imagem_id, $status_id);
         $stmt_existing->execute();
@@ -165,7 +167,7 @@ try {
     $stmt_check_exists->close();
 
     // Verifica duplicidade ou permite reativar um registro arquivado.
-    $stmt_check_render = $conn->prepare("SELECT idrender_alta, status FROM render_alta WHERE imagem_id = ? AND status_id = ? LIMIT 1");
+    $stmt_check_render = $conn->prepare("SELECT idrender_alta, status FROM render_alta WHERE imagem_id = ? AND status_id = ? AND " . flow_render_productive_sql($conn) . " LIMIT 1");
     $stmt_check_render->bind_param("ii", $imagem_id, $status_id);
     $stmt_check_render->execute();
     $existingRender = $stmt_check_render->get_result()->fetch_assoc();

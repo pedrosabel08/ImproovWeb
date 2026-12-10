@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/render_finalidade_helper.php';
+
 require_once __DIR__ . '/pendencias_links_obra_helper.php';
 require_once __DIR__ . '/flow_block_operacional_helper.php';
 
@@ -58,7 +60,7 @@ function pendencias_operacionais_user_has_operational_access(mysqli $conn, int $
     $stmt = $conn->prepare(
         "SELECT 1
            FROM render_alta
-          WHERE status = 'Em aprovação'
+          WHERE status = 'Em aprovação' AND " . flow_render_productive_sql($conn) . "
             AND responsavel_id = ?
           LIMIT 1"
     );
@@ -1480,7 +1482,7 @@ function pendencias_operacionais_fetch(
                 LEFT JOIN obra o ON o.idobra = i.obra_id
                 LEFT JOIN colaborador c ON c.idcolaborador = r.responsavel_id
                 LEFT JOIN status_imagem s ON s.idstatus = r.status_id
-                WHERE r.status = 'Em aprovação'
+                WHERE r.status = 'Em aprovação' AND " . flow_render_productive_sql($conn, 'r') . "
                   AND r.responsavel_id IS NOT NULL
                   AND (o.status_obra = 0 OR o.status_obra IS NULL)
                   AND {$whereUser}

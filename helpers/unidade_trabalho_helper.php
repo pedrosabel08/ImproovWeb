@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/render_finalidade_helper.php';
+
 if (!defined('FLOW_UNIDADE_TIPO_MODELAGEM_COMPOSICAO')) {
     define('FLOW_UNIDADE_TIPO_MODELAGEM_COMPOSICAO', 'MODELAGEM_COMPOSICAO');
     define('FLOW_FUNCAO_CADERNO', 1);
@@ -260,7 +262,7 @@ function flow_wip_unidades_ativas(mysqli $conn, int $colaboradorId, bool $inclui
                     SELECT 1
                     FROM render_alta ra
                     WHERE ra.imagem_id = fi.imagem_id
-                      AND ra.status = 'Em andamento'
+                      AND ra.status = 'Em andamento' AND " . flow_render_productive_sql($conn, 'ra') . "
                 )
             )"
     );
@@ -377,7 +379,7 @@ function flow_wip_contagens_colaboradores(mysqli $conn, array $colaboradorIds): 
                     SELECT 1
                     FROM render_alta ra
                     WHERE ra.imagem_id = funcao_imagem.imagem_id
-                      AND ra.status = 'Em andamento'
+                      AND ra.status = 'Em andamento' AND " . flow_render_productive_sql($conn, 'ra') . "
                 )
             )"
     );

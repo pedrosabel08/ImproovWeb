@@ -2,6 +2,7 @@
 
 /** Read-only operational view: never creates plans, assigns people or updates schema. */
 require_once __DIR__ . '/../Entregas/prazo_entrega_helper.php';
+require_once __DIR__ . '/render_finalidade_helper.php';
 
 function flow_alt_semana(?string $data = null, ?string $hoje = null): array
 {
@@ -98,7 +99,7 @@ function flow_alt_planner_carregar(mysqli $conn, array $semana, array $acesso): 
         i.prazo, i.imagem_nome, i.obra_id, o.nomenclatura, o.nome_obra, c.nome_colaborador,
         s.nome_status, a.status_id AS imagem_status_id, $levelField,
         EXISTS (SELECT 1 FROM render_alta ra WHERE ra.imagem_id=f.imagem_id
-            AND ra.status_id=a.status_id AND ra.status NOT IN ('Aprovado', 'Arquivado')) AS render_pendente, ";
+            AND ra.status_id=a.status_id AND " . flow_render_productive_sql($conn, 'ra') . " AND ra.status NOT IN ('Aprovado', 'Arquivado')) AS render_pendente, ";
     $base = ' FROM alteracoes a JOIN funcao_imagem f ON f.idfuncao_imagem=a.funcao_id
         JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=f.imagem_id
         JOIN obra o ON o.idobra=i.obra_id JOIN status_imagem s ON s.idstatus=a.status_id ';

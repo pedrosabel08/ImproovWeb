@@ -7,6 +7,7 @@ require_once __DIR__.'/render_approval.php';
 require_once __DIR__.'/render_ef_preparation_actions.php';
 require_once __DIR__.'/render_ef_preparation_messages.php';
 require_once __DIR__.'/render_ef_preparation_coverage.php';
+require_once __DIR__.'/render_manual_high_helpers.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 try {
@@ -30,25 +31,36 @@ try {
         exit;
     }
     $lifecycleReady = (bool)render_ef_rows($conn, "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='render_ef_preparacoes' AND COLUMN_NAME='versao_sha256'");
+    $manualReady = render_manual_high_ready($conn);
+    $manualHistory = $manualReady && ($_GET['view'] ?? '') === 'manual_history';
     if (!$post && ($_GET['action'] ?? '') === 'coverage') {
         echo json_encode(render_ef_preparation_coverage($conn, $session, (int)($_GET['before'] ?? 0), (int)($_GET['delivery_id'] ?? 0)), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
     $discarded = ($_GET['view'] ?? $_POST['view'] ?? '') === 'discarded' || ($_POST['action'] ?? '') === 'restore';
     $stateFilter = $discarded ? "p.estado='DESCARTADO'" : "p.estado NOT IN ('INVALIDADO','CANCELADO','DISPENSADO','DESCARTADO','ENVIADO','NAO_APLICAVEL','RENDER_EXISTENTE')";
+    if ($manualHistory) $stateFilter = "p.preparacao_origem='MANUAL_ALTA'";
+    if (!$manualReady && ($_GET['view'] ?? '') === 'manual_history') $stateFilter = '1=0';
     $eligibility = "EXISTS(SELECT 1 FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id JOIN status_imagem s ON s.idstatus=e.status_id
         WHERE ei.imagem_id=p.imagem_id AND ei.id=p.entrega_item_id AND e.id=p.entrega_id AND e.obra_id=i.obra_id AND UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%')";
     $activeFilter = $discarded ? '1=1' : $eligibility;
-    $rows = render_ef_rows($conn, "SELECT p.*,i.imagem_nome,i.obra_id,o.nomenclatura,r.status request_status,r.plano_json,r.render_origem_id,r.confirmado_em,r.novo_job_id,r.submissao_iniciada_em,r.mensagem request_message,
+    if ($manualReady) {
+        $eligibility = "(p.preparacao_origem='MANUAL_ALTA' OR ($eligibility))";
+        $activeFilter = $discarded ? '1=1' : $eligibility;
+    }
+    $requestFilter = $manualHistory ? '1=1' : "(p.estado='DESCARTADO' OR r.id IS NULL OR r.status<>'CANCELADO' OR p.reprocessar=1)";
+    $completionFilter = $manualHistory ? '1=1' : "(r.id IS NULL OR r.novo_job_id IS NULL OR r.render_ef_id IS NULL OR r.status<>'CONCLUIDO')";
+    $rows = render_ef_rows($conn, "SELECT p.*,i.imagem_nome,i.obra_id,o.nomenclatura,s.nome_status etapa_atual,r.status request_status,r.plano_json,r.render_origem_id,r.confirmado_em,r.novo_job_id,r.submissao_iniciada_em,r.mensagem request_message,
       ($eligibility) eligible,
       COALESCE(src.responsavel_id,0) responsavel_id
       FROM render_ef_preparacoes p JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=p.imagem_id
+      JOIN status_imagem s ON s.idstatus=i.status_id
       JOIN obra o ON o.idobra=i.obra_id LEFT JOIN render_ef_solicitacoes r ON r.id=p.solicitacao_id
       LEFT JOIN render_alta src ON src.idrender_alta=r.render_origem_id
       WHERE $stateFilter
-      AND (p.estado='DESCARTADO' OR r.id IS NULL OR r.status<>'CANCELADO' OR p.reprocessar=1)
+      AND $requestFilter
       AND LOWER(TRIM(COALESCE(i.tipo_imagem,''))) <> 'planta humanizada'
-      AND (r.id IS NULL OR r.novo_job_id IS NULL OR r.render_ef_id IS NULL OR r.status<>'CONCLUIDO')
+      AND $completionFilter
       AND $activeFilter
       AND o.status_obra=0 ORDER BY p.entrega_id,p.id");
     $visible = [];
@@ -59,7 +71,9 @@ try {
         $plan = json_decode($row['plano_json'] ?? '{}', true) ?: [];
         $row['plan_hash'] = hash('sha256', (string)$row['plano_json']);
         $row['resolution'] = isset($plan['width'],$plan['height']) ? $plan['width'].' × '.$plan['height'] : null;
-        if ($discarded) {
+        if ($manualHistory && in_array($row['estado'], ['ENVIADO','DISPENSADO','DESCARTADO','CANCELADO','INVALIDADO','NAO_APLICAVEL','RENDER_EXISTENTE'], true)) {
+            // Historical outcome and evidence remain visible after leaving the queue.
+        } elseif ($discarded) {
             $row['estado'] = 'DESCARTADO';
         } elseif ($row['submissao_iniciada_em'] || $row['novo_job_id'] || $row['request_status'] === 'RECONCILIAR') {
             $row['estado'] = 'RECONCILIACAO';

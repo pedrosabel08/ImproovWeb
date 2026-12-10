@@ -1,4 +1,5 @@
 import os
+from deadline_render_policy import production_filter
 import socket
 import time
 import xml.etree.ElementTree as ET
@@ -699,10 +700,12 @@ def process_job_folder(cursor, job_folder, p00_rollup=None):
             return
 
     # Buscar status existente
-    cursor.execute("""
+    productive = production_filter(cursor)
+    cursor.execute(f"""
         SELECT idrender_alta, status, previa_jpg, deadline_job_id
         FROM render_alta
         WHERE imagem_id = %s AND status_id = %s
+        {productive}
         ORDER BY idrender_alta DESC
         LIMIT 1
     """, (imagem_id, status_id))
@@ -899,7 +902,7 @@ def process_job_folder(cursor, job_folder, p00_rollup=None):
     
     # 🔹 Buscar render_id com imagem_id e status_id
     cursor.execute(
-        "SELECT idrender_alta FROM render_alta WHERE imagem_id = %s AND status_id = %s",
+        "SELECT idrender_alta FROM render_alta WHERE imagem_id = %s AND status_id = %s" + productive,
         (imagem_id, status_id)
     )
     render_row = cursor.fetchone()
@@ -1078,8 +1081,9 @@ def main():
                 else:
                     status_agg = "Desconhecido"
 
+                productive = production_filter(cursor)
                 cursor.execute(
-                    "SELECT idrender_alta, status FROM render_alta WHERE imagem_id = %s AND status_id = 1 ORDER BY idrender_alta DESC LIMIT 1",
+                    "SELECT idrender_alta, status FROM render_alta WHERE imagem_id = %s AND status_id = 1" + productive + " ORDER BY idrender_alta DESC LIMIT 1",
                     (imagem_id,)
                 )
                 row = cursor.fetchone()

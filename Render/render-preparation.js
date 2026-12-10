@@ -12,6 +12,7 @@
   const selected = new Set(),
     collapsed = new Set();
   const states = {
+    PENDENTE: "Aguardando análise",
     PRONTO: "Aguardando autorização",
     DESCARTADO: "Descartada",
     AGUARDANDO_SUBMISSAO: "Aguardando submissão",
@@ -204,7 +205,8 @@
       work = byId("efPreparationWork").value,
       state = byId("efPreparationState").value,
       discarded = byId("efPreparationView").value === "discarded",
-      allResults = byId("efPreparationView").value === "coverage";
+      allResults = ['coverage','manual_history'].includes(byId("efPreparationView").value),
+      manualHistory = byId("efPreparationView").value === 'manual_history';
     panel.querySelector(".overview-metrics").hidden = discarded || allResults;
     byId("efPreparationResultStates").hidden = !allResults;
     const filtered = items.filter(
@@ -239,7 +241,7 @@
       byId("efPreparationEmpty").querySelector("strong").textContent =
         items.length
           ? "Nenhum resultado para estes filtros"
-          : "Nenhuma entrega EF encontrada";
+          : manualHistory ? 'Nenhuma solicitação manual encontrada' : "Nenhuma entrega EF encontrada";
       byId("efPreparationEmpty").querySelector("p").textContent =
         "Esta consulta reúne os resultados registrados e os itens que ainda aguardam análise.";
     }
@@ -250,7 +252,7 @@
     const active = document.activeElement?.dataset.focusKey;
     groups.replaceChildren();
     const deliveries = filtered.reduce(
-      (m, i) => m.set(i.entrega_id, [...(m.get(i.entrega_id) || []), i]),
+      (m, i) => {const key = i.preparacao_origem === 'MANUAL_ALTA' ? `manual-${i.obra_id}` : i.entrega_id; return m.set(key, [...(m.get(key) || []), i]);},
       new Map(),
     );
     deliveries.forEach((rows, id) => {
@@ -265,7 +267,7 @@
         node("strong", rows[0].nomenclatura),
         node(
           "span",
-          `Entrega EF #${id} · ${rows.length} ${allResults ? (rows.length === 1 ? "imagem exibida" : "imagens exibidas") : discarded ? (rows.length === 1 ? "descartada" : "descartadas") : rows.length === 1 ? "pendente" : "pendentes"}`,
+          `${rows[0].preparacao_origem === 'MANUAL_ALTA' ? 'Manual — Render em alta' : `Automática — Entrega EF #${id}`} · ${rows.length} ${allResults ? (rows.length === 1 ? "imagem exibida" : "imagens exibidas") : discarded ? (rows.length === 1 ? "descartada" : "descartadas") : rows.length === 1 ? "pendente" : "pendentes"}`,
         ),
       );
       const totals = {
@@ -292,7 +294,8 @@
       };
       const distribution = node(
         "span",
-        allResults
+        manualHistory ? 'Histórico de solicitações manuais'
+        : allResults
           ? `${c?.complete ? "Análise completa" : "Análise parcial"} · ${c?.analyzed || 0}/${c?.total || rows.length} resultados registrados${c?.restricted ? " · consulta limitada às suas permissões" : ""}`
           : discarded
             ? "Histórico de decisões"
@@ -362,6 +365,8 @@
           draw();
         });
         identity.append(node("strong", item.imagem_nome));
+        identity.append(node('small', `Etapa atual: ${item.etapa_atual || '—'} · Origem: ${item.evidence?.revision || 'a conferir'} · Tentativa: ${item.evidence?.tentativa_id || 'a conferir'}`));
+        if (item.preparacao_origem === 'MANUAL_ALTA') identity.append(node('small', `Solicitada em ${item.criado_em || '—'} por #${item.criado_por || '—'} · Etapa na solicitação: ${item.etapa_solicitada_nome || '—'}`));
         const resolution =
           item.resolution || item.evidence?.required_resolution?.join(" × ");
         if (resolution)
@@ -396,6 +401,8 @@
           actions.append(
             button("Restaurar preparação", () => operate("restore", [item])),
           );
+        if (manualHistory && item.solicitacao_id && item.render_origem_id)
+          actions.append(button('Ver solicitação', () => window.openRenderEfPreparation(item.render_origem_id, item.solicitacao_id)));
         if (
           item.solicitacao_id &&
           item.request_status !== "CANCELADO" &&
@@ -549,8 +556,8 @@
       title:
         action === "discard"
           ? singular
-            ? "Descartar preparação automática?"
-            : `Descartar ${rows.length} preparações automáticas?`
+            ? "Descartar preparação?"
+            : `Descartar ${rows.length} preparações?`
           : action === "restore"
             ? "Restaurar preparação?"
             : action === "recover"
@@ -558,7 +565,7 @@
               : `Reprocessar ${rows.length} ${singular ? "imagem" : "imagens"}?`,
       text:
         action === "discard"
-          ? `${singular ? "Esta imagem será removida" : "Estas imagens serão removidas"} da fila de preparação automática. O render poderá ser enviado pelo procedimento tradicional, sem alterar a entrega EF.`
+          ? `${singular ? "Esta imagem será removida" : "Estas imagens serão removidas"} da fila de preparação. Os arquivos existentes e o contexto produtivo serão preservados.`
           : "O worker fará uma nova análise da elegibilidade atual. Nenhum envio será autorizado por esta ação.",
       showCancelButton: true,
       confirmButtonText: {
@@ -791,7 +798,7 @@
     if (busy || !rows.length) return;
     const confirmation = await Swal.fire({
       title: `Autorizar ${rows.length} ${rows.length === 1 ? "render" : "renders"}?`,
-      text: `Entrega EF #${id}. Cada imagem será revalidada antes da submissão.`,
+      text: `${rows[0]?.preparacao_origem === 'MANUAL_ALTA' ? 'Manual — Render em alta' : `Entrega EF #${id}`}. Cada imagem será revalidada antes da submissão.`,
       showCancelButton: true,
       confirmButtonText: "Autorizar",
       cancelButtonText: "Voltar",

@@ -55,6 +55,8 @@ def destination(context: dict, token: str, image_name: str | None = None) -> str
         or folder.endswith((".", " "))
     ):
         raise ValueError("Nome da imagem inválido para a pasta EF.")
+    if context.get("preparacao_origem") == "MANUAL_ALTA":
+        return ntpath.join(r"\\192.168.0.250\renders2", work, "ALTA_MANUAL", folder + "_" + token)
     return ntpath.join(r"\\192.168.0.250\renders2", work, "EF", folder)
 
 
@@ -128,7 +130,7 @@ def snapshot_plan(
         resolution_source = "Dimensões confirmadas pelo colaborador"
     edge = int(selection.get("edge", 5000))
     new_w, new_h = dimensions(width, height, edge)
-    if request.get("preparacao_origem") == "AUTOMATICA":
+    if request.get("preparacao_origem") in {"AUTOMATICA", "MANUAL_ALTA"}:
         from deadline_ef_rules import required_resolution
 
         new_w, new_h = required_resolution(context["imagem_nome"], width, height)
@@ -141,7 +143,9 @@ def snapshot_plan(
     ].rstrip(".")
     if not source_name:
         raise ValueError("Nome da saída principal indisponível no snapshot aprovado.")
-    image_name = re.sub(r"(?i)[_-](?:R\d+|EF)$", "", source_name) + "_EF"
+    manual = request.get("preparacao_origem") == "MANUAL_ALTA"
+    context = {**context, "preparacao_origem": request.get("preparacao_origem")}
+    image_name = source_name if manual else re.sub(r"(?i)[_-](?:R\d+|EF)$", "", source_name) + "_EF"
     dest = destination(context, request["submissao_uuid"], image_name)
     outputs = {}
     for key, value in plugin.items():
@@ -203,7 +207,7 @@ def snapshot_plan(
             if original.casefold().startswith(source_name.casefold()):
                 job[key] = image_name + original[len(source_name) :]
     job.update(
-        Name=context["imagem_nome"] + "_EF",
+        Name=(image_name + "_ALTA_" + request["submissao_uuid"] if manual else context["imagem_nome"] + "_EF"),
         InitialStatus="Suspended",
         OutputDirectory0=dest,
         OnJobComplete="Nothing",
@@ -212,6 +216,10 @@ def snapshot_plan(
     files = [path] + [a["path"] for a in auxiliaries]
     plan = {
         "origin": "NAS",
+        "preparacao_origem": request.get("preparacao_origem", "MANUAL"),
+        "source_revision": automatic_selection.get("revision"),
+        "etapa_solicitada_id": request.get("etapa_solicitada_id"),
+        "etapa_solicitada_nome": request.get("etapa_solicitada_nome"),
         "snapshot_id": record["id"],
         "approved_attempt_id": record["tentativa_id"],
         "snapshot_sha256": record["conteudo_sha256"],
@@ -375,6 +383,15 @@ class NasSubmission:
             return
         del self.file_checks[request["id"]]
         before = check[1].result()
+        if request.get("preparacao_origem") == "MANUAL_ALTA":
+            from deadline_ef_identity import verify_scene
+
+            with self.db.transaction() as c:
+                c.execute("SELECT * FROM arquivo_log WHERE id=%s", (request["arquivo_log_id"],))
+                latest = c.fetchone()
+            if not latest:
+                raise RuntimeError("O arquivo MAX de origem não está mais disponível.")
+            verify_scene(content, latest, check=lambda _: before)
         automatic = json.loads(request.get("selecao_automatica_json") or "{}")
         if automatic and before != automatic.get("fingerprint"):
             raise RuntimeError(
@@ -470,6 +487,15 @@ class NasSubmission:
             or assert_scene_access(path) != plan["scene_fingerprint"]
         ):
             raise RuntimeError("O .max confirmado mudou. Prepare novamente a alta.")
+        if request.get("preparacao_origem") == "MANUAL_ALTA":
+            from deadline_ef_identity import verify_scene
+
+            with self.db.transaction() as c:
+                c.execute("SELECT * FROM arquivo_log WHERE id=%s", (request["arquivo_log_id"],))
+                latest = c.fetchone()
+            if not latest:
+                raise RuntimeError("O arquivo MAX de origem não está mais disponível.")
+            verify_scene(decode_snapshot(row), latest, check=lambda _: plan["scene_fingerprint"])
         if not request.get("arquivo_confirmado_por") or not request.get(
             "arquivo_confirmado_em"
         ):

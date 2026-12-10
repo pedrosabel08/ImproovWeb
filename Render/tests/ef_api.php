@@ -6,5 +6,7 @@ $_SESSION=['logado'=>true,'idusuario'=>1,'idcolaborador'=>(int)($input['actor']?
 $_SERVER['REQUEST_METHOD']='POST';
 $_POST=$input+['csrf'=>'test-only-csrf'];
 if (($input['endpoint']??'')==='preparations' && (empty($input['action']) || in_array($input['action'],['candidates','coverage'],true))) {$_SERVER['REQUEST_METHOD']='GET';$_GET=$input;}
+if (($input['endpoint']??'')==='manual-high' && (empty($input['action']) || $input['action']==='candidates')) {$_SERVER['REQUEST_METHOD']='GET';$_GET=$input;}
+if (($input['endpoint']??'')==='manual-high') {require __DIR__.'/../render_manual_high.php';exit;}
 if (($input['endpoint']??'')==='preparations') require __DIR__.'/../render_ef_preparations.php';
 else require __DIR__.'/../render_ef.php';

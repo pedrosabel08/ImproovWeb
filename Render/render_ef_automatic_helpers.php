@@ -3,6 +3,24 @@
 /** No NAS IO while holding database locks. Worker repeats file validation before submission. */
 function render_ef_auto_context(mysqli $conn, array $request): void
 {
+    if (($request['preparacao_origem'] ?? '') === 'MANUAL_ALTA') {
+        $image = render_ef_rows($conn, "SELECT i.imagem_id FROM
+            (SELECT idimagens_cliente_obra imagem_id,obra_id,tipo_imagem FROM imagens_cliente_obra) i
+            JOIN obra o ON o.idobra=i.obra_id WHERE i.imagem_id=? AND o.status_obra=0
+            AND LOWER(TRIM(COALESCE(i.tipo_imagem,'')))<>'planta humanizada'", 'i', [(int)$request['imagem_id']]);
+        $candidates = render_ef_approval_candidates($conn, (int)$request['imagem_id'], null);
+        if (!$image || count($candidates) !== 1 || (int)$candidates[0]['render_id'] !== (int)$request['render_origem_id']
+            || (int)$candidates[0]['id'] !== (int)$request['origem_tentativa_id']) {
+            throw new RuntimeException('A revisão ou tentativa aprovada mudou ou está ambígua. Prepare novamente.');
+        }
+        $preparations = render_ef_rows($conn, 'SELECT estado FROM render_ef_preparacoes WHERE solicitacao_id=? FOR UPDATE', 'i', [(int)$request['id']]);
+        foreach ($preparations as $preparation) {
+            if (in_array($preparation['estado'], ['DESCARTADO','INVALIDADO','CANCELADO','DISPENSADO','NAO_APLICAVEL','RENDER_EXISTENTE'], true)) {
+                throw new RuntimeException('Preparação encerrada. Recarregue a fila.');
+            }
+        }
+        return;
+    }
     if (($request['preparacao_origem'] ?? '') !== 'AUTOMATICA') {
         return;
     }

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../helpers/render_finalidade_helper.php';
 // Isolated tests load the actual transfer/finalization functions without starting a worker.
 if (PHP_SAPI === 'cli' && defined('FLOW_UPLOAD_WORKER_LIBRARY')) return;
 
@@ -1250,7 +1251,7 @@ function mark_funcao_upload_quitado(array $meta): void
                  SELECT 1
                    FROM render_alta ra
                  WHERE ra.imagem_id = ico.idimagens_cliente_obra
-                   AND ra.status_id = ico.status_id
+                   AND ra.status_id = ico.status_id AND " . flow_render_productive_sql($conn, 'ra') . "
                    AND COALESCE(ra.status, '') <> 'Arquivado'
                   LIMIT 1
                  )
@@ -1297,7 +1298,7 @@ function mark_funcao_upload_quitado(array $meta): void
                        SELECT 1
                          FROM render_alta ra
                         WHERE ra.imagem_id = ico.idimagens_cliente_obra
-                          AND ra.status_id = ico.status_id
+                          AND ra.status_id = ico.status_id AND " . flow_render_productive_sql($conn, 'ra') . "
                           AND COALESCE(ra.status, '') <> 'Arquivado'
                         LIMIT 1
                    )"

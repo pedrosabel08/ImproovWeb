@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../helpers/render_finalidade_helper.php';
+
 if (!defined('FLOW_FUNCOES_COLABORADOR_INTERNAL')) {
     header('Content-Type: application/json; charset=utf-8');
 }
@@ -438,7 +440,7 @@ $sql = "SELECT
              SELECT 1
              FROM render_alta ra
              WHERE ra.imagem_id = ico.idimagens_cliente_obra
-               AND ra.status_id = ico.status_id
+               AND ra.status_id = ico.status_id AND " . flow_render_productive_sql($conn, 'ra') . "
                AND COALESCE(ra.status, '') <> 'Arquivado'
              LIMIT 1
          )

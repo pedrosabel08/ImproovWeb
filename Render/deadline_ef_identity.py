@@ -38,6 +38,7 @@ def latest_max(files):
 def current_renders(renders, latest=None):
     approved = [
         r for r in renders if r["status"] == "Aprovado" and not r.get("excluido_em")
+        and r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"
     ]
     if latest:
         stage = revision(latest["nome_arquivo"])

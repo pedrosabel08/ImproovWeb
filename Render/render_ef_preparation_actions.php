@@ -8,6 +8,10 @@ function render_ef_preparation_action(mysqli $conn, array $session, int $id, str
         throw new RuntimeException('Preparação indisponível ou sem permissão.');
     }
     $r = $p['solicitacao_id'] ? (render_ef_rows($conn, 'SELECT * FROM render_ef_solicitacoes WHERE id=? FOR UPDATE', 'i', [(int)$p['solicitacao_id']])[0] ?? null) : null;
+    if (($p['preparacao_origem'] ?? '') === 'MANUAL_ALTA' && $action !== 'discard'
+        && !render_ef_rows($conn, "SELECT i.idimagens_cliente_obra FROM imagens_cliente_obra i JOIN obra o ON o.idobra=i.obra_id WHERE i.idimagens_cliente_obra=? AND o.status_obra=0 AND LOWER(TRIM(COALESCE(i.tipo_imagem,'')))<>'planta humanizada'", 'i', [(int)$p['imagem_id']])) {
+        throw new RuntimeException('Imagem indisponível para preparação manual.');
+    }
     if ($r && ($r['novo_job_id'] || $r['submissao_iniciada_em'] || $r['status'] === 'PROCESSANDO' || $r['confirmado_em'])) {
         throw new RuntimeException('Envio autorizado, em processamento ou com resultado incerto. Utilize o acompanhamento ou a reconciliação na Gestão de Renders.');
     }
@@ -21,7 +25,7 @@ function render_ef_preparation_action(mysqli $conn, array $session, int $id, str
         }
         throw new RuntimeException('Esta preparação não está descartada.');
     }
-    if ($action === 'restore' && !render_ef_rows($conn, "SELECT ei.id FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id JOIN obra o ON o.idobra=e.obra_id JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=ei.imagem_id JOIN status_imagem s ON s.idstatus=e.status_id WHERE ei.id=? AND e.id=? AND ei.imagem_id=? AND i.obra_id=e.obra_id AND o.status_obra=0 AND UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%' AND LOWER(TRIM(COALESCE(i.tipo_imagem,'')))<>'planta humanizada'", 'iii', [(int)$p['entrega_item_id'],(int)$p['entrega_id'],(int)$p['imagem_id']])) {
+    if ($action === 'restore' && ($p['preparacao_origem'] ?? '') !== 'MANUAL_ALTA' && !render_ef_rows($conn, "SELECT ei.id FROM entregas_itens ei JOIN entregas e ON e.id=ei.entrega_id JOIN obra o ON o.idobra=e.obra_id JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=ei.imagem_id JOIN status_imagem s ON s.idstatus=e.status_id WHERE ei.id=? AND e.id=? AND ei.imagem_id=? AND i.obra_id=e.obra_id AND o.status_obra=0 AND UPPER(s.nome_status)='EF' AND COALESCE(e.arquivada,0)=0 AND COALESCE(e.em_hold,0)=0 AND LOWER(COALESCE(e.status,'')) NOT LIKE 'cancel%' AND LOWER(TRIM(COALESCE(i.tipo_imagem,'')))<>'planta humanizada'", 'iii', [(int)$p['entrega_item_id'],(int)$p['entrega_id'],(int)$p['imagem_id']])) {
         throw new RuntimeException('A imagem não pertence mais a esta entrega EF elegível.');
     }
     if (!in_array($action, ['discard','restore','reprocess','recover'], true)) {

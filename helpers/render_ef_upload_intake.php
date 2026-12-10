@@ -25,6 +25,10 @@ function flow_ef_receive_upload(mysqli $conn, array $headers, array $file, strin
         throw new RuntimeException('Solicitação EF inválida.');
     }
     $row = flow_ef_sql($conn, 'SELECT c.*,s.render_ef_id,s.novo_job_id FROM render_ef_complementos c JOIN render_ef_solicitacoes s ON s.id=c.solicitacao_id WHERE c.solicitacao_id=?', [$id])->get_result()->fetch_assoc();
+    $request = flow_ef_sql($conn, 'SELECT * FROM render_ef_solicitacoes WHERE id=?', [$id])->get_result()->fetch_assoc();
+    if ($request && !flow_ef_productive_request($request)) {
+        throw new RuntimeException('Render manual em alta não utiliza cópia de MAX para a etapa EF.', 403);
+    }
     $p = $row ? json_decode($row['payload_json'], true, 512, JSON_THROW_ON_ERROR) : [];
     if (!$row || !flow_ef_upload_signature_valid($headers, $p, $secret, time()) || !$row['render_ef_id'] || !$row['novo_job_id'] || $row['novo_job_id'] !== $p['job_id'] || (int)$row['render_ef_id'] !== (int)$p['render_id']) {
         throw new RuntimeException('Autenticação ou vínculo do upload EF inválido.', 401);

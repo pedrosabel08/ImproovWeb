@@ -416,10 +416,11 @@ function renderCards(renders, previousRender) {
           <img loading="${!previousRender && index < 4 ? "eager" : "lazy"}" decoding="async" src="${imgUrl}" alt="" class="loading"
                onload="this.classList.remove('loading')" onerror="this.onerror=null; this.src='../assets/logo.jpg'">
         </div>
-        <button type="button" class="card-menu" aria-label="Trocar responsável de ${image}" title="Trocar responsável"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>
+        ${render.finalidade === 'ALTA_MANUAL' ? '' : `<button type="button" class="card-menu" aria-label="Trocar responsável de ${image}" title="Trocar responsável"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>`}
         ${deadlineProgress}
         <div class="card-body">
           <p class="card-title" title="${image}">${image}</p>
+          ${render.finalidade === 'ALTA_MANUAL' ? '<span class="status-badge">Manual — Render em alta</span>' : ''}
           <div class="card-meta-row">
             <div class="card-meta-item">
               <i class="fa-solid fa-building"></i>
@@ -963,18 +964,11 @@ function editRender(idrender_alta) {
       if (sequence !== detailRequestSequence) return;
       if (response.status == "sucesso") {
         const r = response.render;
-        const canRenderEf =
-          String(r.imagem_etapa_atual || "")
-            .trim()
-            .toUpperCase() === "EF";
-        $("#renderHighResolution")
-          .prop("disabled", !canRenderEf)
-          .attr(
-            "title",
-            canRenderEf
-              ? "Criar novo render EF em alta resolução"
-              : "Disponível somente quando a imagem já está na etapa EF",
-          );
+        const manualHighEntry = String(r.imagem_etapa_atual || "").trim().toUpperCase() !== "EF";
+        document.getElementById("myModal").dataset.manualHighEntry = String(manualHighEntry);
+        document.getElementById("myModal").dataset.imageId = r.imagem_id;
+        $("#renderHighResolution").prop("disabled", r.finalidade === "ALTA_MANUAL")
+          .attr("title", "Preparar render em alta a partir da versão aprovada");
         const isPlantaHumanizada =
           String(r.tipo_imagem || "")
             .trim()
@@ -1125,6 +1119,10 @@ function editRender(idrender_alta) {
             .html('<i class="fa-solid fa-rotate-right"></i> Reprovar');
         }
         $("#completeRenderManually").toggle(!!r.can_complete_manually);
+        if (r.finalidade === 'ALTA_MANUAL') {
+          $('#reprovarRender, #completeRenderManually').hide();
+          $('#modal_imagem_id').text(`${r.imagem_nome || '—'} · Alta manual`);
+        }
       }
     },
   });
@@ -1331,6 +1329,7 @@ async function aprovarRender() {
     return window.RenderReferenceReview?.open(idrender_alta);
   }
   const payload = {
+    csrf: document.querySelector(".render-ef-dialog[data-csrf]").dataset.csrf,
     action: "updateRender",
     idrender_alta: idrender_alta,
     status: "Aprovado",
@@ -1540,6 +1539,7 @@ $("#enviarPOS").click(function () {
 function enviarParaPos(approvalOrigin) {
   const form = new FormData();
   form.append("action", "approveToPos");
+  form.append("csrf", document.querySelector(".render-ef-dialog[data-csrf]").dataset.csrf);
   form.append("idrender_alta", $("#pos_render_id").val());
   form.append("refs", $("#pos_caminho").val());
   form.append("obs", $("#pos_referencias").val());
@@ -1625,7 +1625,8 @@ $("#reprovarRender").click(function () {
   $.post(
     "ajax.php",
     {
-      action: "updateRender",
+      csrf: document.querySelector(".render-ef-dialog[data-csrf]").dataset.csrf,
+    action: "updateRender",
       idrender_alta: idrender_alta,
       status: targetStatus,
     },

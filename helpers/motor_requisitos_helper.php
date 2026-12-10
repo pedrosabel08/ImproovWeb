@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/pendencias_operacionais_helper.php';
+require_once __DIR__ . '/render_finalidade_helper.php';
 require_once __DIR__ . '/flow_block_helper.php';
 require_once __DIR__ . '/flow_review_aprovacao_helper.php';
 require_once __DIR__ . '/liberacao_excepcional_helper.php';
@@ -381,7 +382,7 @@ function motor_requisitos_preparar_evidencias_lote(mysqli $conn, array $contexts
         if (($function === 4 && $type === 'fachada') || ($function === 3 && $type === 'imagem externa')) $facades[$obra] = $obra;
     }
     $specs = [
-        'renders' => [$renders, ['_image', '_status'], "SELECT r.imagem_id AS _image, r.status_id AS _status, r.idrender_alta, r.status, r.responsavel_id, c.nome_colaborador FROM render_alta r LEFT JOIN colaborador c ON c.idcolaborador=r.responsavel_id WHERE (r.imagem_id,r.status_id) IN (%s) AND r.excluido_em IS NULL ORDER BY r.idrender_alta DESC"],
+        'renders' => [$renders, ['_image', '_status'], "SELECT r.imagem_id AS _image, r.status_id AS _status, r.idrender_alta, r.status, r.responsavel_id, c.nome_colaborador FROM render_alta r LEFT JOIN colaborador c ON c.idcolaborador=r.responsavel_id WHERE (r.imagem_id,r.status_id) IN (%s) AND " . flow_render_productive_sql($conn, 'r') . " AND r.excluido_em IS NULL ORDER BY r.idrender_alta DESC"],
         'finalizacoes' => [$finals, ['_image'], "SELECT fi.imagem_id AS _image, fi.idfuncao_imagem, fi.status, fi.colaborador_id, fi.requires_file_upload, fi.file_uploaded_at, c.nome_colaborador, f.nome_funcao, ico.imagem_nome FROM funcao_imagem fi JOIN funcao f ON f.idfuncao=fi.funcao_id JOIN imagens_cliente_obra ico ON ico.idimagens_cliente_obra=fi.imagem_id LEFT JOIN colaborador c ON c.idcolaborador=fi.colaborador_id WHERE fi.imagem_id IN (%s) AND fi.funcao_id IN (4,7) ORDER BY CASE WHEN fi.funcao_id=4 THEN 0 ELSE 1 END, fi.idfuncao_imagem ASC"],
         'entregas' => [$deliveries, ['_obra', '_image', '_status'], "SELECT e.obra_id AS _obra, ei.imagem_id AS _image, e.status_id AS _status, e.id AS entrega_id, ei.id AS entrega_item_id, e.data_prevista FROM entregas e JOIN entregas_itens ei ON ei.entrega_id=e.id WHERE (e.obra_id,ei.imagem_id,e.status_id) IN (%s) AND (e.arquivada IS NULL OR e.arquivada=0) ORDER BY e.id DESC, ei.id DESC"],
         'fachadas' => [$facades, ['_obra'], "SELECT ico.obra_id AS _obra, fi.idfuncao_imagem, fi.imagem_id, fi.funcao_id, fi.status, fi.colaborador_id, fi.requires_file_upload, fi.file_uploaded_at, c.nome_colaborador, f.nome_funcao, ico.imagem_nome FROM imagens_cliente_obra ico JOIN funcao_imagem fi ON fi.imagem_id=ico.idimagens_cliente_obra AND fi.funcao_id=2 LEFT JOIN colaborador c ON c.idcolaborador=fi.colaborador_id JOIN funcao f ON f.idfuncao=fi.funcao_id WHERE ico.obra_id IN (%s) AND LOWER(TRIM(ico.tipo_imagem))='fachada' ORDER BY ico.idimagens_cliente_obra ASC, fi.idfuncao_imagem ASC"],
@@ -1202,6 +1203,7 @@ function motor_requisitos_avaliar_funcao_imagem(mysqli $conn, int $funcaoImagemI
                FROM render_alta r
                LEFT JOIN colaborador c ON c.idcolaborador = r.responsavel_id
               WHERE r.imagem_id = ? AND r.status_id = ? AND r.excluido_em IS NULL
+                AND " . flow_render_productive_sql($conn, 'r') . "
               ORDER BY r.idrender_alta DESC LIMIT 1"
             );
             $stmtRender->bind_param('ii', $imagemDependenciasId, $imagemStatusId);

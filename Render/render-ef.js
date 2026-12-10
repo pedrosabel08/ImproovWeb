@@ -97,6 +97,8 @@
       ["Imagem", context.imagem_nome],
       ["Aprovação", context.status],
       ["Etapa", context.etapa_atual],
+      ["Origem da solicitação", request?.preparacao_origem === "MANUAL_ALTA" ? "Manual — Render em alta" : request?.preparacao_origem === "AUTOMATICA" ? "Automática — Entrega EF" : "Manual — EF legado"],
+      ["Etapa na solicitação", request?.etapa_solicitada_nome],
       ["Último MAX válido no Flow", data.latest_max?.nome_arquivo],
     ]);
     const editableAutomatic =
@@ -177,6 +179,7 @@
       !!request.submissao_iniciada_em ||
       !["CONFIGURAR", "PRONTO", "ERRO"].includes(request.status);
     byId("renderEfNew").hidden =
+      request?.preparacao_origem === 'MANUAL_ALTA' ||
       !request ||
       !["ERRO", "CANCELADO", "CONCLUIDO"].includes(request.status) ||
       (request.status === "ERRO" &&
@@ -196,6 +199,7 @@
       (file) => String(file.id) === String(request?.arquivo_log_id),
     );
     rows(byId("renderEfDetails"), [
+      ['Revisão de origem', plan.source_revision],
       ["Arquivo .max final", plan.scene || selected?.caminho],
       ["Snapshot do aprovado", plan.snapshot_id || data.snapshot?.id],
       [
@@ -267,10 +271,11 @@
       const li = document.createElement("li"),
         link = document.createElement("button");
       link.type = "button";
-      link.textContent = `#${entry.id} · ${entry.criado_em} · ${entry.status}`;
+      link.textContent = `#${entry.id} · ${entry.preparacao_origem === 'MANUAL_ALTA' ? 'Manual — Render em alta' : entry.preparacao_origem === 'AUTOMATICA' ? 'Automática — Entrega EF' : 'Manual — EF legado'} · ${entry.criado_em} · ${entry.status}`;
       link.addEventListener("click", () => {
         newPreparation = false;
         request = { id: entry.id };
+        if (entry.render_origem_id) renderId = entry.render_origem_id;
         run("status");
       });
       li.append(link);
@@ -394,6 +399,9 @@
   };
   trigger.addEventListener("click", () => {
     if (trigger.disabled || busy) return;
+    if (String(byId("myModal").dataset.manualHighEntry) === "true") {
+      fecharMenuMaisAcoes(); window.openManualHighPreparation?.(byId("myModal").dataset.imageId); return;
+    }
     fecharMenuMaisAcoes();
     renderId = byId("modal_idrender").textContent.trim();
     request = null;
@@ -414,7 +422,7 @@
   byId("renderEfSource").addEventListener("submit", (event) => {
     event.preventDefault();
     run(
-      request?.preparacao_origem === "AUTOMATICA" ? "select_file" : "prepare",
+      ["AUTOMATICA", "MANUAL_ALTA"].includes(request?.preparacao_origem) ? "select_file" : "prepare",
       true,
       {
         ...Object.fromEntries(new FormData(event.target)),
@@ -431,7 +439,7 @@
   byId("renderEfAbandon").addEventListener("click", () => run("cancel", true));
   byId("renderEfNew").addEventListener("click", () => {
     if (
-      request?.preparacao_origem === "AUTOMATICA" &&
+      ["AUTOMATICA", "MANUAL_ALTA"].includes(request?.preparacao_origem) &&
       !request.confirmado_em &&
       request.status !== "CONCLUIDO"
     ) {

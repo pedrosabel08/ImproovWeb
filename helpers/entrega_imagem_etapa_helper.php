@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/planejamento_producao_helper.php';
 require_once __DIR__ . '/unidade_trabalho_helper.php';
+require_once __DIR__ . '/render_finalidade_helper.php';
 
 /** Read model only: never advances a task, a render, or an item of a delivery. */
 function flow_entrega_situacao(string $status): string
@@ -276,6 +277,7 @@ function flow_entrega_etapas_lote(mysqli $conn, array $entrega, array $itens): a
             ORDER BY rt.ativa DESC, rt.numero_tentativa DESC LIMIT 1)
         $joinProgresso
         WHERE r.imagem_id IN ($lista) AND r.status_id=$ciclo AND r.status <> 'Arquivado' AND r.excluido_em IS NULL
+          AND " . flow_render_productive_sql($conn, 'r') . "
         ORDER BY r.idrender_alta DESC")->fetch_all(MYSQLI_ASSOC);
     $renderPorImagem = [];
     foreach ($renders as $r) {

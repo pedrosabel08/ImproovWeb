@@ -12,6 +12,7 @@ import re
 import locale
 from logging.handlers import TimedRotatingFileHandler
 from dotenv import load_dotenv
+from deadline_render_policy import production_filter
 
 try:
     import redis
@@ -1099,6 +1100,25 @@ def process_deadline_job(
         log_and_print(
             f"Render vinculado encontrado: render_id={linked_render[0]}, imagem_id={imagem_id}"
         )
+        # Explicit high-resolution work has its own render header and attempt.
+        # It is a technical operation, so it must not run productive POS, angle,
+        # task, image-state or notification handlers below, even after a stage move.
+        manual_high = (attempt_context or {}).get("finalidade") == "ALTA_MANUAL"
+        if manual_high or re.search(r"_ALTA_[a-f0-9-]{36}$", folder_name):
+            cursor.execute(
+                "SELECT id FROM render_ef_solicitacoes WHERE render_ef_id=%s AND novo_job_id=%s AND preparacao_origem='MANUAL_ALTA' LIMIT 1",
+                (linked_render[0], deadline_job_id),
+            )
+            if not cursor.fetchone():
+                return False
+            complete = is_truthy(xml_data.get("Complete"))
+            active = is_truthy(xml_data.get("Active"))
+            technical_status = "Em aprovação" if complete else ("Erro" if has_error else ("Em andamento" if active else "Não iniciado"))
+            cursor.execute(
+                "UPDATE render_alta SET status=%s,computer=%s,submitted=%s,last_updated=%s,has_error=%s,errors=%s WHERE idrender_alta=%s AND deadline_job_id=%s AND finalidade='ALTA_MANUAL' AND excluido_em IS NULL",
+                (technical_status, xml_data.get("Computer"), normalize_datetime_for_mysql(xml_data.get("Submitted")), normalize_datetime_for_mysql(xml_data.get("LastUpdated")), has_error, errors, linked_render[0], deadline_job_id),
+            )
+            return True
     else:
         imagem_id = find_imagem_id(cursor, image_name_xml)
         if not imagem_id:
@@ -1154,15 +1174,18 @@ def process_deadline_job(
     # significa que o job pertence a um ciclo de render já superado → pular.
     # ─────────────────────────────────────────────────────────────────────
     # Buscar status existente
+    productive = "" if linked_render else production_filter(cursor)
     cursor.execute(
-        """
+        f"""
         SELECT idrender_alta, status, previa_jpg, deadline_job_id
         FROM render_alta
         WHERE imagem_id = %s AND status_id = %s
+          AND (%s IS NULL OR idrender_alta=%s)
+          {productive}
         ORDER BY idrender_alta DESC
         LIMIT 1
     """,
-        (imagem_id, status_id),
+        (imagem_id, status_id, linked_render[0] if linked_render else None, linked_render[0] if linked_render else None),
     )
     existing_status = cursor.fetchone()
 
@@ -1462,8 +1485,8 @@ def process_deadline_job(
 
     # 🔹 Buscar render_id com imagem_id e status_id
     cursor.execute(
-        "SELECT idrender_alta FROM render_alta WHERE imagem_id = %s AND status_id = %s",
-        (imagem_id, status_id),
+        "SELECT idrender_alta FROM render_alta WHERE imagem_id = %s AND status_id = %s AND deadline_job_id=%s",
+        (imagem_id, status_id, deadline_job_id),
     )
     render_row = cursor.fetchone()
     render_id = render_row[0] if render_row else None
@@ -1652,11 +1675,13 @@ def finalize_p00_rollup(cursor, p00_rollup, notifications_enabled=True):
         else:
             status_agg = "Desconhecido"
 
+        productive = production_filter(cursor)
         cursor.execute(
-            """
+            f"""
             SELECT idrender_alta, status
             FROM render_alta
             WHERE imagem_id = %s AND status_id = 1
+            {productive}
             ORDER BY idrender_alta DESC
             LIMIT 1
             """,
@@ -1811,8 +1836,9 @@ def main():
                 else:
                     status_agg = "Desconhecido"
 
+                productive = production_filter(cursor)
                 cursor.execute(
-                    "SELECT idrender_alta, status FROM render_alta WHERE imagem_id = %s AND status_id = 1 ORDER BY idrender_alta DESC LIMIT 1",
+                    "SELECT idrender_alta, status FROM render_alta WHERE imagem_id = %s AND status_id = 1" + productive + " ORDER BY idrender_alta DESC LIMIT 1",
                     (imagem_id,),
                 )
                 row = cursor.fetchone()

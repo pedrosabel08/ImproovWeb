@@ -538,7 +538,7 @@ $conn->close();
                 <div><strong id="renderEfStage">Conferindo o render</strong><p id="renderEfMessage"></p></div>
             </div>
             <p id="renderEfWorkerWarning" class="render-ef-warning" role="alert" hidden>O worker atualizado não confirmou atividade recentemente. A solicitação permanecerá na fila até ele ficar disponível.</p>
-            <ol class="render-ef-steps" aria-label="Etapas do envio"><li data-ef-step="0">Recuperar configuração</li><li data-ef-step="1">Revisar destino</li><li data-ef-step="2">Criar Job EF</li><li data-ef-step="3">Registrar no Flow</li><li data-ef-step="4">Liberar render</li></ol>
+            <ol class="render-ef-steps" aria-label="Etapas do envio"><li data-ef-step="0">Recuperar configuração</li><li data-ef-step="1">Revisar destino</li><li data-ef-step="2">Criar Job em alta</li><li data-ef-step="3">Registrar no Flow</li><li data-ef-step="4">Liberar render</li></ol>
             <dl id="renderEfContext" class="render-ef-details"></dl>
             <form id="renderEfSource" class="render-ef-form" hidden>
                 <input type="hidden" name="origin" value="NAS">
@@ -561,7 +561,7 @@ $conn->close();
             <details id="renderEfHistory"><summary>Histórico de solicitações</summary><ol></ol></details>
             <p id="renderEfBackground" class="render-ef-notice" hidden>A solicitação continua após fechar esta janela. Use Render em alta novamente para acompanhar.</p>
             <p id="renderEfNotice" class="render-ef-notice" hidden>O Job será criado suspenso e liberado somente após validação e vínculo no Flow. A submissão real depende da habilitação autorizada no serviço.</p>
-            <footer><button type="button" id="renderEfCancel" class="btn-action">Fechar</button><button type="button" id="renderEfAbandon" class="btn-action" hidden>Encerrar preparação</button><button type="button" id="renderEfNew" class="btn-action" hidden>Nova preparação</button><button type="button" id="renderEfRetry" class="btn-action" hidden>Reconciliar o mesmo Job</button><button type="button" id="renderEfConfirm" class="btn-action btn-render-ef" hidden>Enviar render em alta</button><button type="button" id="renderEfOpen" class="btn-action btn-render-ef" hidden>Abrir render EF</button></footer>
+            <footer><button type="button" id="renderEfCancel" class="btn-action">Fechar</button><button type="button" id="renderEfAbandon" class="btn-action" hidden>Encerrar preparação</button><button type="button" id="renderEfNew" class="btn-action" hidden>Nova preparação</button><button type="button" id="renderEfRetry" class="btn-action" hidden>Reconciliar o mesmo Job</button><button type="button" id="renderEfConfirm" class="btn-action btn-render-ef" hidden>Enviar render em alta</button><button type="button" id="renderEfOpen" class="btn-action btn-render-ef" hidden>Abrir render em alta</button></footer>
         </section>
     </div>
 
@@ -650,6 +650,7 @@ $conn->close();
     <script src="<?php echo asset_url('../assets/js/thinking-orbs.js'); ?>"></script>
     <script src="<?php echo asset_url('render-ef.js') . '&t=' . filemtime(__DIR__ . '/render-ef.js'); ?>"></script>
     <script src="<?php echo asset_url('render-preparation.js') . '&t=' . filemtime(__DIR__ . '/render-preparation.js'); ?>"></script>
+    <script src="<?php echo asset_url('render-manual-high.js') . '&t=' . filemtime(__DIR__ . '/render-manual-high.js'); ?>"></script>
     <script src="<?php echo asset_url('farm.js') . '&t=' . filemtime(__DIR__ . '/farm.js'); ?>"></script>
     <script>window.FlowMotion && window.FlowMotion.init();</script>
     <script src="<?php echo asset_url('../script/sidebar.js'); ?>"></script>

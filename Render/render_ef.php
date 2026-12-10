@@ -48,7 +48,14 @@ try {
         ? (render_ef_rows($conn, 'SELECT * FROM render_ef_solicitacoes WHERE imagem_id=? AND id=? FOR UPDATE', 'ii', [$image,$requestId])[0] ?? null)
         : (render_ef_rows($conn, 'SELECT * FROM render_ef_solicitacoes WHERE imagem_id=? ORDER BY operacao_ativa_imagem IS NOT NULL DESC,id DESC LIMIT 1 FOR UPDATE', 'i', [$image])[0] ?? null);
     $ownRecovery = $action === 'resume' && !empty($request['novo_job_id']) && $current['deadline_job_id'] === $request['novo_job_id'];
-    if ($post && $action !== 'cancel' && ((int)$locked['status_id'] !== (int)$source['etapa_atual_id'] || strtoupper($source['etapa_atual']) !== 'EF' || ($current['status'] !== 'Aprovado' && !$ownRecovery) || $current['excluido_em'])) {
+    $manualHigh = ($request['preparacao_origem'] ?? '') === 'MANUAL_ALTA';
+    if ($post && $manualHigh && !in_array($action, ['confirm','cancel','resume'], true)) {
+        throw new RuntimeException('Use Reprocessar na fila para repetir todas as validações da solicitação manual.');
+    }
+    if ($post && $manualHigh && (int)$request['render_origem_id'] !== $renderId) {
+        throw new RuntimeException('O render informado não corresponde à origem desta solicitação.');
+    }
+    if ($post && $action !== 'cancel' && ((int)$locked['status_id'] !== (int)$source['etapa_atual_id'] || (!$manualHigh && strtoupper($source['etapa_atual']) !== 'EF') || ($current['status'] !== 'Aprovado' && !$ownRecovery) || $current['excluido_em'])) {
         throw new RuntimeException('A imagem deve estar em EF e o render de origem deve estar aprovado e disponível.');
     }
     if ($post && $action === 'prepare') {
@@ -104,7 +111,7 @@ try {
         if ($action !== 'cancel') {
             render_ef_auto_context($conn, $request);
         }
-        if ($action === 'reprocess' && ($request['preparacao_origem'] ?? '') === 'AUTOMATICA' && in_array($request['status'], ['CANCELADO','ERRO'], true) && !$request['confirmado_em'] && !$request['novo_job_id'] && !$request['submissao_iniciada_em']) {
+        if ($action === 'reprocess' && in_array($request['preparacao_origem'] ?? '', ['AUTOMATICA','MANUAL_ALTA'], true) && in_array($request['status'], ['CANCELADO','ERRO'], true) && !$request['confirmado_em'] && !$request['novo_job_id'] && !$request['submissao_iniciada_em']) {
             deadline_flow_approved_attempt($conn, $renderId, $image, (int)$request['origem_tentativa_id']);
             $active = render_ef_rows($conn, 'SELECT id FROM render_ef_solicitacoes WHERE imagem_id=? AND operacao_ativa_imagem IS NOT NULL FOR UPDATE', 'i', [$image]);
             if ($active) {
@@ -112,7 +119,7 @@ try {
             }
             render_ef_exec($conn, "UPDATE render_ef_solicitacoes SET status=IF(arquivo_log_id IS NULL,'AGUARDANDO_MAX','SNAPSHOT_PREPARAR'),plano_json=NULL,mensagem='Reprocessamento explícito solicitado.' WHERE id=?", 'i', [$requestId]);
             render_ef_exec($conn, "UPDATE render_ef_preparacoes SET estado='EM_PREPARACAO',reprocessar=0 WHERE solicitacao_id=?", 'i', [$requestId]);
-        } elseif ($action === 'select_file' && ($request['preparacao_origem'] ?? '') === 'AUTOMATICA' && in_array($request['status'], ['AGUARDANDO_MAX','PRONTO','ERRO','CONFIGURAR'], true) && !$request['confirmado_em'] && !$request['novo_job_id'] && !$request['submissao_iniciada_em']) {
+        } elseif ($action === 'select_file' && in_array($request['preparacao_origem'] ?? '', ['AUTOMATICA','MANUAL_ALTA'], true) && in_array($request['status'], ['AGUARDANDO_MAX','PRONTO','ERRO','CONFIGURAR'], true) && !$request['confirmado_em'] && !$request['novo_job_id'] && !$request['submissao_iniciada_em']) {
             $file = (int)($_POST['file_id'] ?? 0);
             if (($_POST['file_confirmed'] ?? '') !== '1' || !in_array($file, array_map('intval', array_column($files, 'id')), true)) {
                 throw new RuntimeException('Selecione e confirme o MAX final desta imagem.');
@@ -154,7 +161,8 @@ try {
     if ($request) {
         $request = render_ef_rows($conn, 'SELECT * FROM render_ef_solicitacoes WHERE id=?', 'i', [(int)$request['id']])[0];
     }
-    $history = render_ef_rows($conn, 'SELECT id,origem,arquivo_log_id,criado_por,criado_em,status,etapa,novo_job_id,submissao_uuid,mensagem FROM render_ef_solicitacoes WHERE imagem_id=? ORDER BY id DESC LIMIT 30', 'i', [$image]);
+    $originHistory = (bool)render_ef_rows($conn, "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='render_ef_solicitacoes' AND COLUMN_NAME='etapa_solicitada_nome'") ? ',preparacao_origem,etapa_solicitada_nome,origem_tentativa_id,render_origem_id' : '';
+    $history = render_ef_rows($conn, "SELECT id,origem,arquivo_log_id,criado_por,criado_em,status,etapa,novo_job_id,submissao_uuid,mensagem $originHistory FROM render_ef_solicitacoes WHERE imagem_id=? ORDER BY id DESC LIMIT 30", 'i', [$image]);
     $runtime = !empty($request['novo_job_id']) ? (render_ef_rows($conn, 'SELECT rt.status,r.has_error,r.errors FROM render_tentativas rt JOIN render_alta r ON r.idrender_alta=rt.render_id WHERE rt.deadline_job_id=? LIMIT 1', 's', [$request['novo_job_id']])[0] ?? null) : null;
     $conn->commit();
     $worker = render_ef_rows($conn, "SELECT detalhes FROM deadline_workers WHERE versao='2.4' AND status IN ('ATIVO','DRY_RUN') AND ultimo_heartbeat>=NOW()-INTERVAL 180 SECOND ORDER BY ultimo_heartbeat DESC LIMIT 1")[0] ?? null;

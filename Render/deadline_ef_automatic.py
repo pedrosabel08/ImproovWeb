@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 
-from classify_ef import delivery_dataset
+from classify_ef import delivery_dataset, image_dataset
 from deadline_ef_classifier import classify_image
 from deadline_scene import assert_scene_access
 from deadline_ef_identity import (
@@ -24,6 +24,9 @@ from deadline_ef_lifecycle import version_hash, dependency_hash, needs_analysis
 
 def context_hash(image, renders, attempts, files=None):
     # Includes approval identity, never transient progress or timestamps.
+    renders = [r for r in renders if r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"]
+    production_ids = {r["idrender_alta"] for r in renders}
+    attempts = [a for a in attempts if a["render_id"] in production_ids]
     if files is not None:
         try:
             source_renders = approved_version_renders(renders)
@@ -35,14 +38,14 @@ def context_hash(image, renders, attempts, files=None):
                 r
                 for r in renders
                 if r["idrender_alta"] in source_ids
-                or r.get("status_id") == image["status_id"]
+                or (image.get("preparacao_origem") != "MANUAL_ALTA" and r.get("status_id") == image["status_id"])
             ]
             render_ids = {r["idrender_alta"] for r in renders}
             attempts = [a for a in attempts if a["render_id"] in render_ids]
     identity = [
         {"edge": 5000, "resolution_rule_version": 3},
         image["imagem_id"],
-        image["status_id"],
+        image.get("etapa_solicitada_id", image["status_id"]) if image.get("preparacao_origem") == "MANUAL_ALTA" else image["status_id"],
         image["imagem_nome"],
         image["nomenclatura"],
         image.get("entrega_id"),
@@ -64,6 +67,8 @@ def context_hash(image, renders, attempts, files=None):
             if a.get("status") in {"APROVADA", "ENCERRADA", "CONCLUIDA_MANUALMENTE"}
         ),
     ]
+    if image.get("preparacao_origem") == "MANUAL_ALTA":
+        identity.append(["MANUAL_ALTA", image.get("status_obra"), image.get("tipo_imagem")])
     if files is not None:
         try:
             latest = latest_max(files)
@@ -142,8 +147,6 @@ class AutomaticEF:
         self.health = {"state": "AGUARDANDO_CICLO", "last_cycle": None}
 
     def tick(self):
-        if os.getenv("DEADLINE_EF_AUTO_ENABLED", "0") != "1":
-            return
         if self.future and not self.future.done():
             return
         if time.monotonic() < self.next_run:
@@ -190,6 +193,14 @@ class AutomaticEF:
             )
             if not locked:
                 self.health = {**self.health, "state": "OUTRO_WORKER"}
+                return
+            manual_schema = bool(reader.rows(
+                "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='render_ef_preparacoes' AND COLUMN_NAME='preparacao_origem'"
+            ))
+            if manual_schema:
+                self.manual_cycle(db, reader)
+            if os.getenv("DEADLINE_EF_AUTO_ENABLED", "0") != "1":
+                self.health = {**self.health, "state": "AUTOMACAO_DESABILITADA"}
                 return
             mark = os.getenv("DEADLINE_EF_AUTO_ACTIVATED_AT", "").strip()
             if mark:
@@ -264,6 +275,108 @@ class AutomaticEF:
                     pass
             db.close()
 
+    def manual_cycle(self, db, reader):
+        """Consume explicit requests only; manual selection never expands discovery."""
+        pending = reader.rows(
+            "SELECT p.* FROM render_ef_preparacoes p WHERE p.preparacao_origem='MANUAL_ALTA' "
+            "AND p.estado NOT IN ('DESCARTADO','CANCELADO','ENVIADO','DISPENSADO','NAO_APLICAVEL','RENDER_EXISTENTE') "
+            "AND (p.reprocessar=1 OR p.estado='PENDENTE' OR p.solicitacao_id IS NOT NULL "
+            "OR p.reavaliar_em<=NOW()) ORDER BY p.reprocessar DESC,(p.estado='PENDENTE') DESC,p.atualizado_em,p.id LIMIT 25"
+        )
+        for prep in pending:
+            try:
+                self.analyze_manual(db, reader, prep)
+            except Exception:
+                self.worker.logger.exception("Manual high resolution preparation failed", extra={"preparation_id": prep["id"]})
+
+    def analyze_manual(self, db, reader, prep):
+        images = reader.rows(
+            "SELECT i.idimagens_cliente_obra imagem_id,i.imagem_nome,i.tipo_imagem,i.status_id,"
+            "i.substatus_id,i.obra_id,s.nome_status,o.nomenclatura,o.status_obra FROM imagens_cliente_obra i "
+            "JOIN obra o ON o.idobra=i.obra_id JOIN status_imagem s ON s.idstatus=i.status_id "
+            "WHERE i.idimagens_cliente_obra=%s", (prep["imagem_id"],)
+        )
+        if len(images) != 1:
+            return
+        image = {**images[0], "preparacao_origem": "MANUAL_ALTA", "etapa_solicitada_id": prep.get("etapa_solicitada_id") or images[0]["status_id"]}
+        data = image_dataset(reader, [image])
+        groups = {k: data[k] for k in ("renders", "attempts", "snapshots", "requests", "files", "captures")}
+        identity = context_hash(image, groups["renders"], groups["attempts"], groups["files"])
+        previous = next((r for r in groups["requests"] if r["id"] == prep.get("solicitacao_id")), None)
+        if previous and previous.get("preparacao_origem") == "MANUAL_ALTA" and previous.get("contexto_sha256") != identity:
+            with db.transaction() as c:
+                c.execute("SELECT idimagens_cliente_obra FROM imagens_cliente_obra WHERE idimagens_cliente_obra=%s FOR UPDATE", (image["imagem_id"],))
+                c.execute("UPDATE render_ef_solicitacoes SET status='CANCELADO',confirmado_por=NULL,confirmado_em=NULL,mensagem='A versão aprovada mudou; autorização anterior invalidada.' WHERE id=%s AND novo_job_id IS NULL AND submissao_iniciada_em IS NULL AND status NOT IN ('PROCESSANDO','CONCLUIDO','CANCELADO')", (previous["id"],))
+                if c.rowcount:
+                    previous["status"] = "CANCELADO"
+        if previous and not prep.get("reprocessar") and previous.get("contexto_sha256") == identity:
+            state = {"PRONTO": "PRONTO", "CONCLUIDO": "ENVIADO", "ERRO": "IMPEDIMENTO", "ATENCAO": "IMPEDIMENTO", "CANCELADO": "CANCELADO"}.get(previous["status"], "EM_PREPARACAO")
+            with db.transaction() as c:
+                c.execute("UPDATE render_ef_preparacoes SET estado=%s,mensagem=%s,atualizado_em=NOW() WHERE id=%s AND estado NOT IN ('DESCARTADO','CANCELADO')", (state, previous.get("mensagem") or "Preparação em andamento.", prep["id"]))
+            return
+        # A reservation from the same unchanged version is shared, never duplicated.
+        result = classify_image(image, **groups, manual=True)
+        if int(image.get("status_obra") or 0) != 0:
+            result.update(decision="IMPEDIMENTO", blocker_code="OBRA_INATIVA", reason="A obra não está ativa; a solicitação não pode ser processada.")
+        result.update(preparacao_origem="MANUAL_ALTA", requested_by=prep["criado_por"],
+                      source_context_sha256=identity,
+                      stage_at_request=prep.get("etapa_solicitada_nome"), technical_author=self.worker.settings.worker_id,
+                      analyzed_at=datetime.now().isoformat(timespec="seconds"))
+        state = {"RESOLUCAO_ATENDIDA": "DISPENSADO", "NAO_APLICAVEL": "NAO_APLICAVEL", "RENDER_EXISTENTE": "RENDER_EXISTENTE"}.get(result["decision"], "IMPEDIMENTO")
+        with db.transaction() as c:
+            c.execute("SELECT status_id FROM imagens_cliente_obra WHERE idimagens_cliente_obra=%s FOR UPDATE", (image["imagem_id"],))
+            current = c.fetchone()
+            if not current or current["status_id"] != image["status_id"]:
+                return
+            c.execute("SELECT * FROM render_ef_preparacoes WHERE id=%s FOR UPDATE", (prep["id"],))
+            locked = c.fetchone()
+            if not locked or locked["estado"] in {"DESCARTADO", "CANCELADO", "ENVIADO"}:
+                return
+            c.execute("SELECT r.*,s.nome_status stage_name FROM render_alta r LEFT JOIN status_imagem s ON s.idstatus=r.status_id WHERE r.imagem_id=%s", (image["imagem_id"],))
+            fresh_renders = list(c.fetchall())
+            c.execute("SELECT * FROM render_tentativas WHERE imagem_id=%s", (image["imagem_id"],))
+            fresh_attempts = list(c.fetchall())
+            c.execute("SELECT al.*,fi.funcao_id FROM arquivo_log al JOIN funcao_imagem fi ON fi.idfuncao_imagem=al.funcao_imagem_id WHERE fi.imagem_id=%s", (image["imagem_id"],))
+            if context_hash(image, fresh_renders, fresh_attempts, list(c.fetchall())) != identity:
+                return
+            c.execute("SELECT * FROM render_ef_solicitacoes WHERE imagem_id=%s AND operacao_ativa_imagem IS NOT NULL FOR UPDATE", (image["imagem_id"],))
+            active = c.fetchone()
+            request_id = active["id"] if active else None
+            if active:
+                # A stale reservation is never authorized or silently replaced.
+                same_source = (
+                    active.get("render_origem_id") == result.get("render_origem_id")
+                    and active.get("origem_tentativa_id") == result.get("tentativa_id")
+                    and active.get("snapshot_id") == result.get("snapshot_id")
+                )
+                if not same_source or result["decision"] == "IMPEDIMENTO":
+                    request_id = None
+                    state = "IMPEDIMENTO"
+                    result.update(decision="IMPEDIMENTO", blocker_code=result.get("blocker_code") or "OUTRA_VERSAO_RESERVADA",
+                                  reason=result["reason"] if same_source else "Outra versão desta imagem está em processamento. Aguarde a conclusão antes de preparar a versão atual.")
+                elif active.get("contexto_sha256") != identity:
+                    result.update(decision="PREPARACAO_COMPARTILHADA", shared_request_id=request_id,
+                                  reason="Outra operação já está reservada para esta imagem. Nenhum envio duplicado foi criado.")
+                    state = "EM_PREPARACAO"
+                else:
+                    result.update(shared_request_id=request_id)
+                    state = "EM_PREPARACAO"
+            elif result["decision"] == "NECESSITA_RENDER":
+                evidence = {**result["scene_evidence"], "revision": result.get("revision")}
+                c.execute(
+                    "INSERT INTO render_ef_solicitacoes (render_origem_id,imagem_id,criado_por,origem_job_id,origem,arquivo_log_id,submissao_uuid,status,mensagem,origem_tentativa_id,snapshot_id,preparacao_origem,selecao_automatica_json,contexto_sha256,configuracao_json,etapa_solicitada_id,etapa_solicitada_nome) "
+                    "VALUES (%s,%s,%s,%s,'NAS',%s,%s,'SNAPSHOT_PREPARAR',%s,%s,%s,'MANUAL_ALTA',%s,%s,%s,%s,%s)",
+                    (result["render_origem_id"], image["imagem_id"], prep["criado_por"], result["deadline_job_id"], result["latest_max"]["id"], str(uuid.uuid4()), result["reason"], result["tentativa_id"], result["snapshot_id"], json.dumps(evidence, ensure_ascii=False), identity, json.dumps({"edge": 5000}), prep.get("etapa_solicitada_id"), prep.get("etapa_solicitada_nome"))
+                )
+                request_id = c.lastrowid
+                state = "EM_PREPARACAO"
+                c.execute("INSERT INTO render_ef_eventos (solicitacao_id,etapa,status,mensagem,colaborador_id,origem) VALUES (%s,'MANUAL_ALTA','EM_PREPARACAO',%s,%s,'MANUAL')", (request_id, json.dumps(result, ensure_ascii=False), prep["criado_por"]))
+            # Keep one preparation row for the explicit selection, including blockers.
+            c.execute(
+                "UPDATE render_ef_preparacoes SET contexto_sha256=%s,solicitacao_id=%s,estado=%s,mensagem=%s,evidencia_json=%s,versao_sha256=%s,reprocessar=0,reavaliar_em=IF(%s='IMPEDIMENTO',NOW()+INTERVAL 15 MINUTE,NULL),auditoria_json=JSON_ARRAY_APPEND(COALESCE(auditoria_json,'[]'),'$',JSON_EXTRACT(%s,'$')) WHERE id=%s",
+                (hashlib.sha256(f"manual-preparation:{prep['id']}:{identity}".encode()).hexdigest(), request_id, state, result["reason"], json.dumps(result, ensure_ascii=False, default=str), version_hash(groups["renders"], groups["attempts"]), state, json.dumps({"action": "manual_analysis", "at": result["analyzed_at"], **result}, ensure_ascii=False, default=str), prep["id"])
+            )
+
     def invalidate(self, reader, eligible, params):
         valid = reader.rows(
             "SELECT e.id entrega_id,ei.id entrega_item_id,ei.imagem_id " + eligible,
@@ -275,6 +388,8 @@ class AutomaticEF:
         )
         for p in active:
             if (
+                p.get("preparacao_origem") == "MANUAL_ALTA"
+                or
                 (p["entrega_id"], p["entrega_item_id"], p["imagem_id"]) in ids
                 or p["submissao_iniciada_em"]
                 or p["novo_job_id"]
@@ -534,6 +649,13 @@ class AutomaticEF:
                         )
                         return
                     shared = True
+                    same_source = (
+                        active_request.get("render_origem_id") == result.get("render_origem_id")
+                        and active_request.get("origem_tentativa_id") == result.get("tentativa_id")
+                        and active_request.get("snapshot_id") == result.get("snapshot_id")
+                    )
+                    if same_source and active_request.get("preparacao_origem") == "MANUAL_ALTA":
+                        request_id = active_request["id"]
                     status = "EM_PREPARACAO"
                     result.update(
                         decision="PREPARACAO_COMPARTILHADA",

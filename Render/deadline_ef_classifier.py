@@ -40,6 +40,7 @@ def classify_image(
     file_check=check_outputs,
     scene_check=None,
     captures=None,
+    manual=False,
 ):
     """Pure decision apart from injected read-only output validation."""
     result = {
@@ -56,7 +57,7 @@ def classify_image(
                 reason="Planta Humanizada não utiliza a preparação automática.",
             )
             return result
-        if str(image.get("nome_status", "")).strip().upper() != "EF":
+        if not manual and str(image.get("nome_status", "")).strip().upper() != "EF":
             raise ValueError("A imagem não está mais em EF.")
         render = select_approved_render(renders, attempts, requests)
         result["revision"] = render.get("stage_name")
@@ -335,6 +336,7 @@ def classify_image(
             r
             for r in renders
             if r.get("status_id") == image["status_id"]
+            and r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"
             and not r.get("excluido_em")
             and r["status"] not in {"Aprovado", "Reprovado"}
         ]

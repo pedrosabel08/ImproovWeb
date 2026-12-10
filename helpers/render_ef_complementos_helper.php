@@ -19,8 +19,19 @@ function flow_ef_event(mysqli $db, int $id, string $stage, array $data, string $
     );
 }
 
+function flow_ef_productive_request(array $request): bool
+{
+    return ($request['preparacao_origem'] ?? '') !== 'MANUAL_ALTA';
+}
+
 function flow_ef_task(mysqli $db, array $p): array
 {
+    $requests = flow_ef_sql($db, 'SELECT * FROM render_ef_solicitacoes WHERE render_ef_id=? AND novo_job_id=?', [$p['render_id'], $p['job_id']])->get_result()->fetch_all(MYSQLI_ASSOC);
+    foreach ($requests as $request) {
+        if (!flow_ef_productive_request($request)) {
+            throw new RuntimeException('Render manual em alta não altera atividades nem arquivos produtivos EF.');
+        }
+    }
     $image = flow_ef_sql($db, 'SELECT i.status_id,i.obra_id,s.nome_status FROM imagens_cliente_obra i JOIN status_imagem s ON s.idstatus=i.status_id WHERE i.idimagens_cliente_obra=? FOR UPDATE', [$p['imagem_id']])->get_result()->fetch_assoc();
     if (!$image || (int)$image['status_id'] !== (int)$p['status_id'] || strtoupper(trim($image['nome_status'])) !== 'EF') {
         throw new RuntimeException('A imagem não está mais na atividade EF submetida.');
@@ -192,6 +203,10 @@ function process_ef_complements(?callable $storageFactory = null, ?callable $cop
     $rows = $conn->query("SELECT c.* FROM render_ef_complementos c JOIN render_ef_solicitacoes s ON s.id=c.solicitacao_id WHERE s.render_ef_id IS NOT NULL AND s.novo_job_id IS NOT NULL AND c.tentar_em<=NOW() AND (c.atribuicao_status='PENDENTE' OR c.arquivo_status='PENDENTE') ORDER BY c.tentar_em LIMIT 1")->fetch_all(MYSQLI_ASSOC);
     foreach ($rows as $row) {
         $id = (int)$row['solicitacao_id'];
+        $request = flow_ef_sql($conn, 'SELECT * FROM render_ef_solicitacoes WHERE id=?', [$id])->get_result()->fetch_assoc();
+        if (!$request || !flow_ef_productive_request($request)) {
+            continue;
+        }
         $lock = 'flow_ef_complemento_' . $id;
         if (!(int)flow_ef_sql($conn, 'SELECT GET_LOCK(?,0)', [$lock])->get_result()->fetch_row()[0]) {
             continue;

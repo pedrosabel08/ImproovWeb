@@ -2,6 +2,7 @@
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../conexaoMain.php';
+require_once __DIR__ . '/../helpers/render_finalidade_helper.php';
 
 const GESTAO_EXCLUDED_COLLABORATORS = [15, 21, 30];
 const GESTAO_CLOSED_STATUSES = ['finalizado', 'aprovado'];
@@ -478,6 +479,7 @@ try {
          JOIN obra o ON o.idobra = ico.obra_id
          WHERE o.status_obra = 0
            AND lr.data >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+           AND " . flow_render_productive_sql($conn, 'ra') . "
            AND LOWER(TRIM(lr.status_novo)) IN ('em andamento', 'aprovado')
          ORDER BY lr.data DESC
          LIMIT 30"

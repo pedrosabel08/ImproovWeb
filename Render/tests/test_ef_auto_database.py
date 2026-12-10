@@ -72,7 +72,7 @@ class AutomaticDatabaseTests(unittest.TestCase):
         SnapshotStore(db).commit(attempt,{'content':content,'sha256':digest(content),'normalized':normalize(content['job_info'],content['plugin_info'],content['metadata']),'origin':'DEADLINE_ATIVO','state':'CAPTURADO'})
         self.worker=SimpleNamespace(database=db,settings=SimpleNamespace(worker_id='test-auto'),logger=Mock(),client=Mock(),business=Mock())
         self.reader=Reader(db);self.automatic=AutomaticEF(self.worker)
-        self.env=patch.dict(os.environ,{'DEADLINE_EF_AUTO_DELIVERY_IDS':'395','DEADLINE_EF_AUTO_ACTIVATED_AT':'','DEADLINE_EF_SNAPSHOT_ENABLED':'1'});self.env.start();self.addCleanup(self.env.stop)
+        self.env=patch.dict(os.environ,{'DEADLINE_EF_AUTO_ENABLED':'1','DEADLINE_EF_AUTO_DELIVERY_IDS':'395','DEADLINE_EF_AUTO_ACTIVATED_AT':'','DEADLINE_EF_SNAPSHOT_ENABLED':'1'});self.env.start();self.addCleanup(self.env.stop)
 
     def analyze(self,selected=True):
         with patch('deadline_ef_automatic.classify_image', wraps=__import__('deadline_ef_classifier').classify_image) as classifier, patch('deadline_ef_classifier.check_outputs'):

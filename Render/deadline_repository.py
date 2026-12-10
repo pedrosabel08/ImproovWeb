@@ -474,7 +474,8 @@ class DeadlineRepository:
                        r.status AS flow_status,
                        r.deadline_job_id AS cache_job_id,
                        r.excluido_em AS render_excluido_em,
-                       r.errors AS flow_errors
+                       r.errors AS flow_errors,
+                       r.*
                 FROM render_tentativas rt
                 JOIN render_alta r ON r.idrender_alta = rt.render_id
                 WHERE rt.ativa = 1
@@ -533,7 +534,7 @@ class DeadlineRepository:
             placeholders = ",".join(["%s"] * len(image_ids))
             cursor.execute(
                 f"""
-                SELECT rt.id AS tentativa_id,
+                SELECT r.*, rt.id AS tentativa_id,
                        rt.render_id AS render_id,
                        rt.imagem_id AS imagem_id,
                        rt.status_id AS status_id,
@@ -551,7 +552,7 @@ class DeadlineRepository:
                 """,
                 (*image_ids, AGUARDANDO_JOB),
             )
-            return list(cursor.fetchall())
+            return [r for r in cursor.fetchall() if r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"]
 
     def discovery_target(self, job_id: str, job_name: str) -> dict:
         """Classifica um job desconhecido sem escolher imagem ambígua.
@@ -623,13 +624,14 @@ class DeadlineRepository:
             # e não pelo render da etapa atual.
             cursor.execute(
                 """
-                SELECT rt.id AS tentativa_id,
+                SELECT r.*, rt.id AS tentativa_id,
                     rt.render_id AS render_id,
                     rt.imagem_id AS imagem_id,
                     rt.status_id AS status_id,
                     rt.numero_tentativa AS numero_tentativa,
                     rt.criado_em AS tentativa_criada_em
                 FROM render_tentativas rt
+                JOIN render_alta r ON r.idrender_alta=rt.render_id
                 WHERE rt.imagem_id = %s
                 AND rt.ativa = 1
                 AND rt.status = %s
@@ -639,7 +641,7 @@ class DeadlineRepository:
                 (image["imagem_id"], AGUARDANDO_JOB),
             )
 
-            waiting = list(cursor.fetchall())
+            waiting = [r for r in cursor.fetchall() if r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"]
 
             if len(waiting) == 1:
                 return {
@@ -658,19 +660,19 @@ class DeadlineRepository:
             # Sem tentativa aguardando, verifica se há render na etapa atual.
             cursor.execute(
                 """
-                SELECT r.idrender_alta AS render_id,
+                SELECT r.*, r.idrender_alta AS render_id,
                     r.status AS flow_status,
                     r.deadline_job_id AS cache_job_id
                 FROM render_alta r
                 WHERE r.imagem_id = %s
                 AND r.status_id = %s
                 ORDER BY r.idrender_alta DESC
-                LIMIT 1
                 """,
                 (image["imagem_id"], image["status_id"]),
             )
 
-            render = cursor.fetchone()
+            production = [r for r in cursor.fetchall() if r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"]
+            render = production[0] if production else None
 
             if not render:
                 return {
@@ -728,15 +730,14 @@ class DeadlineRepository:
 
             cursor.execute(
                 """
-                SELECT r.idrender_alta AS render_id
+                SELECT r.*, r.idrender_alta AS render_id
                 FROM render_alta r
                 WHERE r.imagem_id = %s AND r.status_id = %s
-                LIMIT 1
                 FOR UPDATE
                 """,
                 (image_id, expected_status_id),
             )
-            if cursor.fetchone():
+            if any(r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL" for r in cursor.fetchall()):
                 # Outro processo criou o render entre a leitura da descoberta
                 # e este insert. O worker deve reclassificar como reenvio.
                 return {"outcome": "RACE_RENDER_EXISTS"}
@@ -827,10 +828,11 @@ class DeadlineRepository:
             if not reference:
                 return False
             cursor.execute(
-                "SELECT idrender_alta FROM render_alta WHERE idrender_alta = %s FOR UPDATE",
+                "SELECT * FROM render_alta WHERE idrender_alta = %s FOR UPDATE",
                 (reference["render_id"],),
             )
-            if not cursor.fetchone():
+            referenced_render = cursor.fetchone()
+            if not referenced_render or referenced_render.get("finalidade", "PRODUCAO") == "ALTA_MANUAL":
                 return False
             cursor.execute(
                 "SELECT * FROM render_tentativas WHERE id = %s FOR UPDATE",
@@ -906,11 +908,23 @@ class DeadlineRepository:
             )
             if cursor.fetchone():
                 raise RuntimeError("Existe outra submissão ativa para a imagem.")
-            cursor.execute(
-                "SELECT idrender_alta,deadline_job_id FROM render_alta WHERE imagem_id=%s AND status_id=%s FOR UPDATE",
-                (request["imagem_id"], context["status_id"]),
-            )
-            render = cursor.fetchone()
+            manual = request.get("preparacao_origem") == "MANUAL_ALTA"
+            render_stage = (request.get("etapa_solicitada_id") or context["status_id"]) if manual else context["status_id"]
+            if manual:
+                cursor.execute(
+                    "SELECT * FROM render_alta WHERE idrender_alta=%s AND imagem_id=%s AND finalidade='ALTA_MANUAL' FOR UPDATE",
+                    (request.get("render_ef_id"), request["imagem_id"]),
+                )
+                render = cursor.fetchone()
+            else:
+                cursor.execute(
+                    "SELECT * FROM render_alta WHERE imagem_id=%s AND status_id=%s FOR UPDATE",
+                    (request["imagem_id"], context["status_id"]),
+                )
+                production = [r for r in cursor.fetchall() if r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"]
+                if len(production) > 1:
+                    raise RuntimeError("Registro produtivo ambíguo; nenhum vínculo foi alterado.")
+                render = production[0] if production else None
             automatic_owner = None
             if request.get("preparacao_origem") == "AUTOMATICA":
                 cursor.execute(
@@ -937,10 +951,10 @@ class DeadlineRepository:
                 )
                 owner = cursor.fetchone()
                 cursor.execute(
-                    "INSERT INTO render_alta (imagem_id,status_id,responsavel_id,status,data) VALUES (%s,%s,%s,'Não iniciado',NOW())",
+                    ("INSERT INTO render_alta (imagem_id,status_id,responsavel_id,status,data,finalidade) VALUES (%s,%s,%s,'Não iniciado',NOW(),'ALTA_MANUAL')" if manual else "INSERT INTO render_alta (imagem_id,status_id,responsavel_id,status,data) VALUES (%s,%s,%s,'Não iniciado',NOW())"),
                     (
                         request["imagem_id"],
-                        context["status_id"],
+                        render_stage,
                         (
                             automatic_owner
                             if automatic_owner is not None
@@ -1021,7 +1035,7 @@ class DeadlineRepository:
                     (
                         render_id,
                         request["imagem_id"],
-                        context["status_id"],
+                        render_stage,
                         number,
                         request["novo_job_id"],
                         plan["job_name"],
@@ -1047,9 +1061,17 @@ class DeadlineRepository:
             )
             from deadline_ef_complements import enqueue
 
-            enqueue(cursor, request, context, plan, render_id)
+            if not manual:
+                enqueue(cursor, request, context, plan, render_id)
+            cursor.execute(
+                "UPDATE render_ef_solicitacoes SET render_ef_id=%s WHERE id=%s AND novo_job_id=%s",
+                (render_id, request["id"], request["novo_job_id"]),
+            )
             cursor.execute("SELECT * FROM render_tentativas WHERE id=%s", (attempt_id,))
-            return cursor.fetchone()
+            bound = cursor.fetchone()
+            if manual:
+                bound["finalidade"] = "ALTA_MANUAL"
+            return bound
 
     def record_output_issue(self, attempt: dict, message: str):
         """Audits an output failure without advancing business/approval state."""

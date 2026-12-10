@@ -15,10 +15,11 @@ from deadline_render_ef import RenderEF
 
 
 class AutomaticTests(unittest.TestCase):
-    def test_disabled_by_default_does_not_allocate_pool_or_database(self):
+    def test_manual_preparation_can_run_with_automatic_discovery_disabled(self):
         auto=AutomaticEF(Mock())
-        with patch.dict(os.environ, {'DEADLINE_EF_AUTO_ENABLED':'0'}): auto.tick()
-        self.assertIsNone(auto.pool)
+        with patch.dict(os.environ, {'DEADLINE_EF_AUTO_ENABLED':'0'}), patch('deadline_ef_automatic.ThreadPoolExecutor') as pool:
+            auto.tick()
+        pool.return_value.submit.assert_called_once_with(auto.cycle)
 
     def test_no_parallel_cycle_in_same_worker(self):
         auto=AutomaticEF(Mock());auto.future=Mock();auto.future.done.return_value=False

@@ -275,7 +275,7 @@ class RenderEF(NasSubmission):
         with self.db.transaction() as cursor:
             cursor.execute(
                 """SELECT r.job_folder, r.imagem_id, r.excluido_em,
-                i.imagem_nome, i.status_id, s.nome_status, o.nomenclatura, r.status AS origem_status, r.responsavel_id, r.deadline_job_id
+                i.imagem_nome, i.status_id, i.tipo_imagem, s.nome_status, o.nomenclatura, o.status_obra, r.status AS origem_status, r.responsavel_id, r.deadline_job_id
                 FROM render_alta r JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = r.imagem_id
                 JOIN obra o ON o.idobra=i.obra_id
                 JOIN status_imagem s ON s.idstatus = i.status_id WHERE r.idrender_alta = %s""",
@@ -288,10 +288,15 @@ class RenderEF(NasSubmission):
                 or context["excluido_em"]
             ):
                 raise RuntimeError("O render de origem mudou ou foi arquivado.")
-            if str(context["nome_status"]).strip().upper() != "EF":
+            if request.get("preparacao_origem") != "MANUAL_ALTA" and str(context["nome_status"]).strip().upper() != "EF":
                 raise RuntimeError(
                     "A imagem não está mais na etapa EF. O envio foi interrompido."
                 )
+            if request.get("preparacao_origem") == "MANUAL_ALTA" and (
+                int(context.get("status_obra") or 0) != 0
+                or str(context.get("tipo_imagem") or "").strip().casefold() == "planta humanizada"
+            ):
+                raise RuntimeError("A obra ou o tipo da imagem não permite esta preparação.")
             own_handoff = (
                 request.get("novo_job_id")
                 and context["deadline_job_id"] == request["novo_job_id"]
@@ -350,12 +355,17 @@ class RenderEF(NasSubmission):
                     "A exclusão anterior desse Job ainda está em andamento. Aguarde sua conclusão e tente novamente."
                 )
             cursor.execute(
-                """SELECT r.idrender_alta, rt.id, rt.deadline_job_id, rt.status AS tentativa_status
+                """SELECT r.*, rt.id, rt.deadline_job_id, rt.status AS tentativa_status
                 FROM render_alta r LEFT JOIN render_tentativas rt ON rt.render_id = r.idrender_alta AND rt.ativa = 1
                 WHERE r.imagem_id = %s AND r.status_id = %s""",
-                (request["imagem_id"], context["status_id"]),
+                (request["imagem_id"], (request.get("etapa_solicitada_id") or context["status_id"]) if request.get("preparacao_origem") == "MANUAL_ALTA" else context["status_id"]),
             )
-            existing = cursor.fetchone()
+            candidates = cursor.fetchall()
+            if request.get("preparacao_origem") == "MANUAL_ALTA":
+                candidates = [r for r in candidates if r.get("idrender_alta") == request.get("render_ef_id")]
+            else:
+                candidates = [r for r in candidates if r.get("finalidade", "PRODUCAO") != "ALTA_MANUAL"]
+            existing = candidates[0] if candidates else None
             if (
                 request.get("preparacao_origem") == "AUTOMATICA"
                 and existing
@@ -899,7 +909,7 @@ class RenderEF(NasSubmission):
         return result, data
 
     def execute(self, request: dict):
-        if request.get("preparacao_origem") == "AUTOMATICA" and (
+        if request.get("preparacao_origem") in {"AUTOMATICA", "MANUAL_ALTA"} and (
             not request.get("confirmado_por") or not request.get("confirmado_em")
         ):
             raise RuntimeError("Autorização humana ausente; submissão bloqueada.")
@@ -1082,7 +1092,7 @@ class RenderEF(NasSubmission):
                 novo_job_id=request.get("novo_job_id"),
             )
             if (
-                request.get("preparacao_origem") == "AUTOMATICA"
+                request.get("preparacao_origem") in {"AUTOMATICA", "MANUAL_ALTA"}
                 and not request.get("novo_job_id")
                 and not request.get("submissao_iniciada_em")
                 and request.get("confirmado_em")

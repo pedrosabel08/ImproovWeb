@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+require_once __DIR__ . '/render_finalidade_helper.php';
 
 require_once __DIR__ . '/flow_angulo_contexto.php';
 require_once __DIR__ . '/../conexaoMain.php';
@@ -27,7 +28,7 @@ function flow_angulo_restricao_r00(mysqli $conn, int $image, array $context, boo
     }
     $suffix = $lock ? ' FOR UPDATE' : '';
     $render = mp_row($conn, "SELECT r.idrender_alta FROM render_alta r JOIN status_imagem s ON s.idstatus=r.status_id
-        WHERE r.imagem_id=? AND r.excluido_em IS NULL AND s.nome_status='R00'
+        WHERE r.imagem_id=? AND r.excluido_em IS NULL AND s.nome_status='R00' AND " . flow_render_productive_sql($conn, 'r') . "
         AND COALESCE(r.status,'') NOT IN ('Cancelado','Cancelada','Removido') LIMIT 1" . $suffix, 'i', [$image]);
     if ($render) return 'Há renderização registrada no R00. Confira o estado com a produção.';
     $post = mp_row($conn, 'SELECT status FROM funcao_imagem WHERE imagem_id=? AND funcao_id=5 LIMIT 1' . $suffix, 'i', [$image]);

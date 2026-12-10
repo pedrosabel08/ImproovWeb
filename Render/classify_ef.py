@@ -57,6 +57,11 @@ def delivery_dataset(reader, delivery_id):
     )
     if any(i["obra_id"] != delivery["obra_id"] for i in images):
         raise ValueError("Item de entrega vinculado a outra obra.")
+    return image_dataset(reader, images, delivery=delivery)
+
+
+def image_dataset(reader, images, *, delivery=None):
+    """The same technical dataset for a delivery or explicitly selected images."""
     data = {"delivery": delivery, "images": images}
     ids = tuple(i["imagem_id"] for i in images)
     for key, table in [

@@ -642,6 +642,20 @@
       .then((r) => r.json())
       .then(async (data) => {
         if (data.status !== "sucesso") throw new Error(data.message);
+        if (data.technical_manual_high && !editOnly) {
+          const choice = await Swal.fire({
+            title: 'Aprovar render técnico em alta?', text: data.technical_note,
+            showCancelButton: true, confirmButtonText: 'Aprovar render em alta', cancelButtonText: 'Voltar'
+          });
+          if (!choice.isConfirmed) return;
+          const approval = new FormData();
+          approval.append('action', 'approveManualHigh'); approval.append('idrender_alta', renderId);
+          approval.append('csrf', document.querySelector('.render-ef-dialog[data-csrf]').dataset.csrf);
+          const response = await fetch('ajax.php', {method:'POST', body:approval}).then(r => r.json());
+          if (response.status !== 'sucesso') throw new Error(response.message);
+          toast(response.message || 'Render técnico em alta aprovado.');
+          $('#myModal').removeClass('is-open'); window.loadRenders?.(); return;
+        }
         if (data.skip_pos_producao) {
           fechar();
           toast("Planta Humanizada nao utiliza a Pos-Producao.", "#0e7490");

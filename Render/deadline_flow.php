@@ -187,6 +187,9 @@ function deadline_flow_reactivate_archived_locked(
 ): int {
     deadline_flow_require_schema($conn);
     $render = deadline_flow_lock_render($conn, $renderId);
+    if (($render['finalidade'] ?? '') === 'ALTA_MANUAL') {
+        throw new RuntimeException('Para render técnico em alta, solicite nova preparação pela fila existente.');
+    }
     if ((string) $render['status'] !== 'Arquivado') {
         throw new RuntimeException('O render existente nao esta arquivado.');
     }
@@ -282,6 +285,9 @@ function deadline_flow_complete_manually_locked(
     if (!deadline_flow_manual_eligible_status((string) $render['status'])) {
         throw new RuntimeException('Este render nao pode ser concluido manualmente no status atual.');
     }
+    if (($render['finalidade'] ?? '') === 'ALTA_MANUAL') {
+        throw new RuntimeException('A alta manual exige conclusão e conferência dos arquivos pelo worker.');
+    }
     if (!$actorIsManager && $actorId !== (int) ($render['responsavel_id'] ?? 0)) {
         throw new RuntimeException('Apenas o responsavel pelo render ou um gestor pode concluir manualmente.');
     }
@@ -363,6 +369,9 @@ function deadline_flow_rework_locked(mysqli $conn, int $renderId, string $flowSt
 {
     deadline_flow_require_schema($conn);
     $render = deadline_flow_lock_render($conn, $renderId);
+    if (($render['finalidade'] ?? '') === 'ALTA_MANUAL') {
+        throw new RuntimeException('Para refazer a alta técnica, solicite nova preparação pela fila existente.');
+    }
     $attempt = deadline_flow_lock_active_attempt($conn, $renderId);
     $attemptWasActive = $attempt !== null;
     if (!$attempt) {
@@ -461,7 +470,7 @@ function deadline_flow_approve_locked(mysqli $conn, int $renderId): array
     $technical = render_ef_technical_context($conn, $renderId);
     $result = deadline_flow_approve_attempt_locked($conn, $renderId);
     if ($technical) {
-        render_ef_record_technical_approval($conn, (int)$result['tentativa_id']);
+        render_ef_record_technical_approval($conn, (int)$result['tentativa_id'], render_manual_high_render($conn, $renderId) !== null);
     }
     return $result;
 }

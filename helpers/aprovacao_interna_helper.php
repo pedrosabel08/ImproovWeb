@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/render_finalidade_helper.php';
+
 if (!function_exists('aprovacao_interna_ensure_schema')) {
     function aprovacao_interna_ensure_schema(mysqli $conn): void
     {
@@ -116,7 +118,7 @@ if (!function_exists('aprovacao_interna_resolver_alteracao_por_render')) {
           LEFT JOIN funcao_imagem fi
                  ON fi.imagem_id = r.imagem_id
                 AND fi.funcao_id = 6
-              WHERE r.idrender_alta = ?
+              WHERE r.idrender_alta = ? AND " . flow_render_productive_sql($conn, 'r') . "
               LIMIT 1"
         );
         if (!$stmt) {
@@ -181,7 +183,7 @@ if (!function_exists('aprovacao_interna_render_existe_na_etapa')) {
         $stmt = $conn->prepare(
             "SELECT 1
                FROM render_alta
-              WHERE imagem_id = ?
+              WHERE imagem_id = ? AND " . flow_render_productive_sql($conn) . "
                 AND status_id = ?
               LIMIT 1"
         );

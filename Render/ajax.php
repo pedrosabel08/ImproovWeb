@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../config/session_bootstrap.php';
 require_once __DIR__ . '/../helpers/aprovacao_interna_helper.php';
 require_once __DIR__ . '/render_ef_approval.php';
+require_once __DIR__ . '/../helpers/render_finalidade_helper.php';
 require_once __DIR__ . '/deadline_flow.php';
 require_once __DIR__ . '/render_overview.php';
 require_once __DIR__ . '/pos_referencias_helper.php';
@@ -871,7 +872,7 @@ LEFT JOIN obra o ON i.obra_id = o.idobra";
                         ) THEN 1 ELSE 0 END AS concluido_manualmente";
                 }
                 $renderFields = $listOnly
-                    ? 'r.idrender_alta, r.status, r.data, r.previa_jpg, r.deadline_job_id'
+                    ? 'r.idrender_alta, r.status, r.data, r.previa_jpg, r.deadline_job_id, ' . (flow_render_productive_sql($conn, 'r') === '1=1' ? "'PRODUCAO' AS finalidade" : 'r.finalidade')
                     : 'i.tipo_imagem, o.nome_obra, r.*';
                 $sql = "SELECT c.nome_colaborador, s.nome_status, i.imagem_nome,
                     o.nomenclatura AS obra_nomenclatura, $renderFields $manualSelect $groupSelect
@@ -1149,6 +1150,37 @@ LEFT JOIN obra o ON i.obra_id = o.idobra";
 }
 
 if (isset($_POST['action'])) {
+    // A manual high render is a technical operation even when its stage is R02
+    // or EF. Keep it out of the production/Pós/Follow-up approval branches.
+    if (in_array($_POST['action'], ['approveManualHigh','approveToPos','updateRender','completeRenderManually','updateResponsavel'], true)) {
+        $technicalRenderId = (int)($_POST['idrender_alta'] ?? 0);
+        $technicalRender = render_manual_high_render($conn, $technicalRenderId);
+        if ($technicalRender || $_POST['action'] === 'approveManualHigh') {
+            try {
+                if (!$technicalRender) {
+                    throw new RuntimeException('Render técnico manual não identificado.');
+                }
+                if (in_array($_POST['action'], ['completeRenderManually','updateResponsavel'], true)) {
+                    throw new RuntimeException('O render manual em alta mantém a conferência do worker e os responsáveis produtivos.');
+                }
+                if ($_POST['action'] === 'updateRender' && strtolower(trim((string)($_POST['status'] ?? ''))) !== 'aprovado') {
+                    throw new RuntimeException('Este render é técnico. Para uma nova preparação, utilize Preparar render em alta.');
+                }
+                $conn->begin_transaction();
+                require_once __DIR__ . '/render_ef_helpers.php';
+                render_ef_rows($conn, 'SELECT idimagens_cliente_obra FROM imagens_cliente_obra WHERE idimagens_cliente_obra=? FOR UPDATE', 'i', [(int)$technicalRender['imagem_id']]);
+                $result = render_manual_high_approve_locked($conn, $technicalRenderId, $_SESSION, (string)($_POST['csrf'] ?? ''));
+                $conn->commit();
+                notifyRenderUpdate('render.technical_high_approved', ['render_id' => $technicalRenderId, 'imagem_id' => $result['imagem_id']]);
+                echo json_encode($result);
+            } catch (Throwable $e) {
+                $conn->rollback();
+                http_response_code(422);
+                echo json_encode(['status' => 'erro', 'message' => $e->getMessage()]);
+            }
+            exit;
+        }
+    }
     switch ($_POST['action']) {
         case 'approveToPos':
             $renderId = isset($_POST['idrender_alta']) ? (int) $_POST['idrender_alta'] : 0;
@@ -1310,6 +1342,22 @@ if (isset($_POST['action'])) {
             $colaboradorId = render_current_colaborador_id();
             if ($renderId <= 0 || $colaboradorId <= 0) {
                 echo json_encode(['status' => 'erro', 'message' => 'Render inválido.']);
+                break;
+            }
+            if ($technicalRender = render_manual_high_render($conn, $renderId)) {
+                try {
+                    $technicalRequest = render_manual_high_technical_context($conn, $renderId);
+                    $source = render_ef_rows($conn, 'SELECT r.*,i.obra_id FROM render_alta r JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra=r.imagem_id WHERE r.idrender_alta=?', 'i', [(int)$technicalRequest['render_origem_id']])[0] ?? [];
+                    if (!$source || !render_ef_authorized($conn, $_SESSION, $source)) {
+                        throw new RuntimeException('Sem permissão para conferir este render em alta.');
+                    }
+                    echo json_encode(['status' => 'sucesso', 'render_id' => $renderId, 'technical_manual_high' => true,
+                        'technical_ef' => false, 'skip_pos_producao' => true, 'pos_producao_id' => 0,
+                        'main_preview' => $technicalRender['previa_jpg'] ?? '', 'references' => [],
+                        'pending_internal_approval' => false, 'technical_note' => FLOW_MANUAL_HIGH_TECHNICAL_NOTE]);
+                } catch (Throwable $e) {
+                    echo json_encode(['status' => 'erro', 'message' => $e->getMessage()]);
+                }
                 break;
             }
             pos_referencias_ensure_schema($conn);

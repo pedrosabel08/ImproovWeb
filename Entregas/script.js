@@ -1974,7 +1974,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const ns = statusStr.toLowerCase();
         const nsub = substatusStr.toLowerCase();
-        const renderEfAtendido = Number(img.render_ef_resolucao_atendida) === 1 && !STATUS_ENTREGUE.has(ns);
+        const plantaHumanizada = Number(data.status_id) === 6 && (img.tipo_imagem || "").trim().toLowerCase() === "planta humanizada";
+        const renderEfAtendido = (plantaHumanizada || Number(img.render_ef_resolucao_atendida) === 1) && !STATUS_ENTREGUE.has(ns);
         div.dataset.renderEfAtendido = renderEfAtendido ? "1" : "0";
 
         const isPendente =
@@ -2035,7 +2036,7 @@ document.addEventListener("DOMContentLoaded", () => {
             <input type="checkbox" class="entrega-item-checkbox" aria-label="Selecionar ${escapeHtml(img.nome)}" id="img-item-${img.id}" value="${img.id}" ${checked} ${disabled} data-imagem-id="${img.imagem_id}">
                 <div class="delivery-image-description">
                   <label class="imagem_nome" role="button" tabindex="0" data-imagem-id="${img.imagem_id}">${escapeHtml(img.nome)}</label>
-                  <span class="delivery-image-production">${renderEfAtendido ? "Já foi renderizada em alta anteriormente" : (img.producao?.simultaneas || []).map((e) => `<strong class="delivery-stage-name" data-production-stage="${escapeHtml(e.codigo)}">${escapeHtml(e.nome)}</strong>: ${escapeHtml(e.situacao_nome)}`).join(" / ")}${img.tipo_imagem ? ` · ${escapeHtml(img.tipo_imagem)}` : ""}</span>
+                  <span class="delivery-image-production">${renderEfAtendido ? (plantaHumanizada ? "Planta humanizada em alta, apta para postagem" : "Já foi renderizada em alta anteriormente") : (img.producao?.simultaneas || []).map((e) => `<strong class="delivery-stage-name" data-production-stage="${escapeHtml(e.codigo)}">${escapeHtml(e.nome)}</strong>: ${escapeHtml(e.situacao_nome)}`).join(" / ")}${img.tipo_imagem ? ` · ${escapeHtml(img.tipo_imagem)}` : ""}</span>
                 </div>
                 ${statusLabel}
             `;

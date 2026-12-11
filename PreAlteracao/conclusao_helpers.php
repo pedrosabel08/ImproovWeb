@@ -36,11 +36,6 @@ function pre_alt_status_nome(mysqli $conn, int $statusId): string
 
 function pre_alt_default_prazo(mysqli $conn, int $obraId, int $statusId, string $dataTriagem): string
 {
-    $calculo = entregas_calcular_prazo_previsto($conn, $obraId, $statusId, $dataTriagem);
-    if ($calculo && !empty($calculo['data_prevista'])) {
-        return (string) $calculo['data_prevista'];
-    }
-
     return entregas_adicionar_dias_uteis($dataTriagem, 7);
 }
 
@@ -253,13 +248,13 @@ function pre_alt_fetch_conclusao_summary(mysqli $conn, int $loteId, ?string $dat
 
     $dataRecebimento = pre_alt_data_recebimento_retorno($lote);
     $prazoEf = !empty($aprovadas)
-        ? pre_alt_default_prazo($conn, (int) $lote['obra_id'], 6, $dataRecebimento)
+        ? pre_alt_default_prazo($conn, (int) $lote['obra_id'], 6, $dataTriagem)
         : null;
     $prazoAlteracao = (!empty($alteracoes) && $statusAlteracao !== null)
-        ? pre_alt_default_prazo($conn, (int) $lote['obra_id'], $statusAlteracao, $dataRecebimento)
+        ? pre_alt_default_prazo($conn, (int) $lote['obra_id'], $statusAlteracao, $dataTriagem)
         : null;
     $prazoRetornoEf = !empty($retornosEf)
-        ? pre_alt_default_prazo($conn, (int) $lote['obra_id'], 6, $dataRecebimento)
+        ? pre_alt_default_prazo($conn, (int) $lote['obra_id'], 6, $dataTriagem)
         : null;
 
     return [

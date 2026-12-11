@@ -7837,9 +7837,10 @@ function atualizarResumoImagens(imagens) {
   }).length;
 
   if (textoTotal) {
-    textoTotal.textContent = formatarNumeroResumo(resumoClassificacaoObra.total);
+    const bonus = listaImagens.filter((imagem) => Number(imagem.is_bonus) === 1).length;
+    textoTotal.textContent = formatarNumeroResumo(listaImagens.length);
     const classificacao = document.getElementById("imagens-classificacao");
-    if (classificacao) classificacao.textContent = `${formatarNumeroResumo(resumoClassificacaoObra.total - resumoClassificacaoObra.bonus)} regulares · ${formatarNumeroResumo(resumoClassificacaoObra.bonus)} bônus`;
+    if (classificacao) classificacao.textContent = `${formatarNumeroResumo(listaImagens.length - bonus)} regulares · ${formatarNumeroResumo(bonus)} bônus`;
   }
 
   if (antecipadas) {
@@ -7941,6 +7942,7 @@ function filtrarTabela() {
     if (mostrarLinha) {
       imagensFiltradas.push({
         tipo_imagem: linhas[i].getAttribute("tipo-imagem"),
+        is_bonus: linhas[i].getAttribute("data-is-bonus"),
         antecipada: isAntecipada ? "1" : "0",
         imagem_status: linhas[i].getAttribute("status"),
         imagem_sub_status:

@@ -34,7 +34,7 @@ try {
         $sql = "SELECT
             f.idfuncao_imagem,
             f.funcao_id,
-            fun.nome_funcao,
+            CASE WHEN f.funcao_id = 4 AND s.nome_status = 'P00' THEN 'Escolha de Ângulos' ELSE fun.nome_funcao END AS nome_funcao,
             f.status,
             f.imagem_id,
             i.imagem_nome,
@@ -97,7 +97,7 @@ try {
         $sql = "SELECT
             f.idfuncao_imagem,
             f.funcao_id,
-            fun.nome_funcao,
+            CASE WHEN f.funcao_id = 4 AND s.nome_status = 'P00' THEN 'Escolha de Ângulos' ELSE fun.nome_funcao END AS nome_funcao,
             f.status,
             f.imagem_id,
             i.imagem_nome,
@@ -137,6 +137,7 @@ try {
         LEFT JOIN usuario u ON u.idcolaborador = c.idcolaborador
         LEFT JOIN informacoes_usuario iu ON iu.usuario_id = u.idusuario
         LEFT JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = f.imagem_id
+        LEFT JOIN status_imagem s ON i.status_id = s.idstatus
         LEFT JOIN obra o ON i.obra_id = o.idobra
         WHERE f.funcao_id = 5
           AND (
@@ -158,7 +159,7 @@ try {
         $sql = "SELECT
             f.idfuncao_imagem,
             f.funcao_id,
-            fun.nome_funcao,
+            CASE WHEN f.funcao_id = 4 AND s.nome_status = 'P00' THEN 'Escolha de Ângulos' ELSE fun.nome_funcao END AS nome_funcao,
             f.status,
             f.imagem_id,
             i.imagem_nome,
@@ -198,6 +199,7 @@ try {
         LEFT JOIN usuario u ON u.idcolaborador = c.idcolaborador
         LEFT JOIN informacoes_usuario iu ON iu.usuario_id = u.idusuario
         LEFT JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = f.imagem_id
+        LEFT JOIN status_imagem s ON i.status_id = s.idstatus
         LEFT JOIN obra o ON i.obra_id = o.idobra
         WHERE f.funcao_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9)
           AND (
@@ -222,7 +224,7 @@ try {
             $sql = "SELECT
             f.idfuncao_imagem,
             f.funcao_id,
-            fun.nome_funcao,
+            CASE WHEN f.funcao_id = 4 AND s.nome_status = 'P00' THEN 'Escolha de Ângulos' ELSE fun.nome_funcao END AS nome_funcao,
             f.status,
             f.imagem_id,
             i.imagem_nome,
@@ -262,6 +264,7 @@ try {
         LEFT JOIN usuario u ON u.idcolaborador = c.idcolaborador
         LEFT JOIN informacoes_usuario iu ON iu.usuario_id = u.idusuario
         LEFT JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = f.imagem_id
+        LEFT JOIN status_imagem s ON i.status_id = s.idstatus
         LEFT JOIN obra o ON i.obra_id = o.idobra
         WHERE f.funcao_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9)
           AND (
@@ -289,7 +292,7 @@ try {
             $sql = "SELECT
             f.idfuncao_imagem,
             f.funcao_id,
-            fun.nome_funcao,
+            CASE WHEN f.funcao_id = 4 AND s.nome_status = 'P00' THEN 'Escolha de Ângulos' ELSE fun.nome_funcao END AS nome_funcao,
             f.status,
             f.imagem_id,
             i.imagem_nome,
@@ -329,6 +332,7 @@ try {
         LEFT JOIN usuario u ON u.idcolaborador = c.idcolaborador
         LEFT JOIN informacoes_usuario iu ON iu.usuario_id = u.idusuario
         LEFT JOIN imagens_cliente_obra i ON i.idimagens_cliente_obra = f.imagem_id
+        LEFT JOIN status_imagem s ON i.status_id = s.idstatus
         LEFT JOIN obra o ON i.obra_id = o.idobra
         WHERE f.funcao_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9)
           AND (

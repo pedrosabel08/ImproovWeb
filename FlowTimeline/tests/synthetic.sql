@@ -1,0 +1,83 @@
+-- Synthetic fixture for a disposable instance.
+CREATE DATABASE flowtimeline_fixture CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE flowtimeline_fixture;
+CREATE TABLE obra (idobra INT PRIMARY KEY, nome_obra VARCHAR(80), nomenclatura VARCHAR(20), status_obra INT, recebimento_arquivos VARCHAR(12), data_final VARCHAR(12)) ENGINE=InnoDB;
+CREATE TABLE colaborador (idcolaborador INT PRIMARY KEY,nome_colaborador VARCHAR(80)) ENGINE=InnoDB;
+CREATE TABLE usuario_cargo (usuario_id INT,cargo_id INT) ENGINE=InnoDB;
+CREATE TABLE cargo (id INT PRIMARY KEY,nome VARCHAR(80)) ENGINE=InnoDB;
+CREATE TABLE obra_pacote (idobra_pacote INT PRIMARY KEY, obra_id INT, tipo VARCHAR(20),quantidade INT,segundos INT,prazo_contratual INT,prazo_dias_corridos INT,data_inicio_sla DATE,status VARCHAR(20)) ENGINE=InnoDB;
+CREATE TABLE status_imagem (idstatus INT PRIMARY KEY,nome_status VARCHAR(20)) ENGINE=InnoDB;
+CREATE TABLE entregas (id INT PRIMARY KEY,obra_id INT,status VARCHAR(40),tipo_entrega VARCHAR(30),status_id INT,data_recebimento VARCHAR(12),created_at DATETIME,data_prevista DATE,data_conclusao DATE,em_hold INT DEFAULT 0,arquivada INT DEFAULT 0,KEY(obra_id)) ENGINE=InnoDB;
+CREATE TABLE entregas_itens (id INT PRIMARY KEY,entrega_id INT,imagem_id INT,status VARCHAR(40),data_prevista DATE,data_entregue DATETIME,KEY(entrega_id,imagem_id)) ENGINE=InnoDB;
+CREATE TABLE entregas_p00_versoes (id INT PRIMARY KEY,entrega_id INT,imagem_id INT,status VARCHAR(40),data_prevista DATE,data_entregue DATETIME,versao_num INT,versao_label VARCHAR(20),KEY(entrega_id)) ENGINE=InnoDB;
+CREATE TABLE imagens_cliente_obra (idimagens_cliente_obra INT PRIMARY KEY,obra_id INT,imagem_nome VARCHAR(80),tipo_imagem VARCHAR(50),status_id INT,substatus_id INT,is_bonus INT,KEY(obra_id)) ENGINE=InnoDB;
+CREATE TABLE pre_alt_lotes (id INT PRIMARY KEY,obra_id INT,KEY(obra_id)) ENGINE=InnoDB;
+CREATE TABLE pre_alt_itens (id INT PRIMARY KEY,pre_alt_lote_id INT,entrega_id INT,imagem_id INT,resultado VARCHAR(30),KEY(pre_alt_lote_id)) ENGINE=InnoDB;
+CREATE TABLE pre_alt_liberacao_itens (id INT PRIMARY KEY,liberacao_id INT,pre_alt_item_id INT,entrega_destino_id INT,created_at DATETIME,prazo DATE,KEY(pre_alt_item_id)) ENGINE=InnoDB;
+CREATE TABLE entrega_planejamento_producao (id INT PRIMARY KEY,entrega_id INT,estado VARCHAR(30),baseline_versao_id INT,versao_atual_id INT,KEY(entrega_id)) ENGINE=InnoDB;
+CREATE TABLE entrega_planejamento_versao (id INT PRIMARY KEY,planejamento_id INT,numero INT,tipo VARCHAR(30),vigente INT,data_inicio DATE,prazo_r00 DATE,fim_previsto DATE,status_plano VARCHAR(30),motivo_codigo VARCHAR(30),confirmado_por_colaborador_id INT,confirmado_em DATETIME,KEY(planejamento_id)) ENGINE=InnoDB;
+CREATE TABLE entrega_planejamento_item (id INT PRIMARY KEY,versao_id INT,entrega_item_id INT,funcao_imagem_id INT,responsavel_planejado_id INT,inicio_planejado DATE,fim_planejado DATE) ENGINE=InnoDB;
+CREATE TABLE entrega_planejamento_funcao (id INT PRIMARY KEY,versao_id INT,codigo_etapa VARCHAR(20),nome_etapa VARCHAR(80),volume INT,pessoas_alocadas INT,data_inicio DATE,data_limite DATE,duracao_dias_uteis INT,ordem_apresentacao INT) ENGINE=InnoDB;
+CREATE TABLE funcao (idfuncao INT PRIMARY KEY,nome_funcao VARCHAR(80)) ENGINE=InnoDB;
+CREATE TABLE funcao_imagem (idfuncao_imagem INT PRIMARY KEY,imagem_id INT,funcao_id INT,status VARCHAR(40),prazo DATE,colaborador_id INT,KEY(imagem_id)) ENGINE=InnoDB;
+CREATE TABLE janela_operacional_ciclo (id INT PRIMARY KEY,entrega_item_id INT,ciclo_anterior_id INT,inicio_em DATETIME,encerrado_em DATETIME,situacao VARCHAR(30),responsavel_original_id INT,responsavel_atual_id INT,limite_data_original DATE,limite_data_atual DATE) ENGINE=InnoDB;
+CREATE TABLE janela_operacional_ciclo_item (ciclo_id INT,funcao_imagem_id INT,PRIMARY KEY(ciclo_id,funcao_imagem_id)) ENGINE=InnoDB;
+CREATE TABLE janela_operacional_pausa (id INT PRIMARY KEY,ciclo_id INT,inicio_em DATETIME,fim_em DATETIME,origem VARCHAR(20),flow_issue_id INT) ENGINE=InnoDB;
+CREATE TABLE historico_aprovacoes (id INT PRIMARY KEY,funcao_imagem_id INT,status_anterior VARCHAR(40),status_novo VARCHAR(40),data_aprovacao DATETIME,colaborador_id INT,responsavel INT) ENGINE=InnoDB;
+CREATE TABLE log_alteracoes (idlog INT PRIMARY KEY,funcao_imagem_id INT,status_novo VARCHAR(40),data DATETIME,colaborador_id INT) ENGINE=InnoDB;
+CREATE TABLE flow_issue (id INT PRIMARY KEY,funcao_imagem_id INT,status VARCHAR(20),tipo_id INT,bloqueante INT,criado_em DATETIME,resolvido_em DATETIME,confirmada_em DATETIME,confirmada_por_colaborador_id INT,responsavel_colaborador_id INT,resolvido_por_colaborador_id INT,criado_por_colaborador_id INT) ENGINE=InnoDB;
+CREATE TABLE flow_issue_ciclo (id INT PRIMARY KEY,issue_id INT,iniciado_em DATETIME,finalizado_em DATETIME,status_inicial VARCHAR(20),status_final VARCHAR(20)) ENGINE=InnoDB;
+CREATE TABLE review_batch (id INT PRIMARY KEY,entrega_id INT,data_entrega_lote DATE,status VARCHAR(20),review_round INT,created_at DATETIME) ENGINE=InnoDB;
+CREATE TABLE review_batch_items (id INT PRIMARY KEY,review_batch_id INT,imagem_id INT,entered_rvw_at DATETIME,left_rvw_at DATETIME) ENGINE=InnoDB;
+CREATE TABLE render_alta (idrender_alta INT PRIMARY KEY,imagem_id INT,status VARCHAR(30),status_id INT,data DATETIME,submitted DATETIME,has_error INT,tentativa_aprovada_id INT,entrega_id INT) ENGINE=InnoDB;
+CREATE TABLE render_tentativas (id INT PRIMARY KEY,render_id INT,imagem_id INT,numero_tentativa INT,status VARCHAR(20),criado_em DATETIME,iniciado_em DATETIME,concluido_em DATETIME,reprovado_em DATETIME,encerrado_em DATETIME,deadline_job_id VARCHAR(64)) ENGINE=InnoDB;
+CREATE TABLE render_job_snapshots (id INT PRIMARY KEY,tentativa_id INT,imagem_id INT,capturado_em DATETIME,normalizado_json TEXT,deadline_job_id VARCHAR(64)) ENGINE=InnoDB;
+CREATE TABLE pos_producao (idpos_producao INT PRIMARY KEY,obra_id INT,imagem_id INT,render_id INT,status_pos INT,status_id INT,data_pos DATETIME,colaborador_id INT,responsavel_id INT) ENGINE=InnoDB;
+CREATE TABLE acompanhamento_email (idacompanhamento_email INT PRIMARY KEY,obra_id INT,tipo VARCHAR(30),data DATETIME,data_horario_conhecido INT,entrega_id INT,arquivo_id INT) ENGINE=InnoDB;
+CREATE TABLE arquivos (idarquivo INT PRIMARY KEY,obra_id INT,imagem_id INT,recebido_em DATETIME,colaborador_id INT) ENGINE=InnoDB;
+CREATE TABLE eventos_obra (id INT PRIMARY KEY,obra_id INT,tipo_evento VARCHAR(30),data_evento DATE,hora_evento TIME,arquivado_em DATETIME) ENGINE=InnoDB;
+CREATE TABLE feed_atualizacoes (id INT PRIMARY KEY,entrega_id INT,tipo_evento VARCHAR(40),data_evento DATETIME,colaborador_id INT) ENGINE=InnoDB;
+INSERT INTO obra VALUES (116,'Obra sintética A','F-A',0,'2026-10-28',NULL),(85,'Obra sintética B','F-B',1,'0000-00-00',NULL),(133,'Obra sintética C','F-C',0,NULL,NULL),(200,'Obra sem entregas','F-Z',0,NULL,NULL);
+INSERT INTO status_imagem VALUES (1,'R00'),(2,'R01'),(3,'EF'),(4,'P00');
+INSERT INTO colaborador VALUES (10,'Perfil sintético A'),(11,'Perfil sintético B');
+INSERT INTO obra_pacote VALUES (1,116,'STILL',2,NULL,20,0,'2026-10-28','ATIVO');
+INSERT INTO entregas VALUES (293,116,'Entregue no prazo','PADRAO',1,'2026-10-28','2026-10-28',NULL,NULL,0,0),(353,116,'Parcial','PADRAO',2,'2026-10-28','2026-10-30','2026-11-06','2026-12-07',0,0),(368,116,'Pendente','PADRAO',2,NULL,'2026-10-30',NULL,NULL,0,0),(405,116,'Pendente','PADRAO',3,NULL,'2026-10-30',NULL,NULL,0,0),(121,85,'Pendente','PADRAO',1,NULL,'2026-10-30',NULL,NULL,0,0),(137,85,'Parcial','PADRAO',1,'2026-09-01','2026-09-01',NULL,NULL,0,0),(343,133,'Pendente','PADRAO',1,NULL,'2026-10-30',NULL,NULL,0,0),(397,133,'Entregue com atraso','PADRAO',2,NULL,'2026-11-01',NULL,NULL,0,0),(900,85,'Entregue no prazo','P00',4,NULL,'2026-11-01',NULL,NULL,0,0);
+INSERT INTO imagens_cliente_obra VALUES (3148,116,'Imagem sintética atual','Exterior',2,NULL,0),(3003,116,'Imagem sintética bônus','Interior',1,NULL,1),(3292,133,'Imagem sintética render','Exterior',2,NULL,0),(700,85,'Imagem sintética B','Interior',1,NULL,0);
+INSERT INTO entregas_itens VALUES (1,293,3148,'Entregue no prazo',NULL,'2026-10-30 14:00:00'),(2,353,3148,'Entrega pendente','2026-11-06','2026-11-06 11:30:00'),(3,353,3003,'Entregue no prazo','2026-11-06','2026-11-06 11:30:00'),(4,137,700,'Entregue com atraso',NULL,'2026-10-30'),(5,397,3292,'Entregue com atraso',NULL,'2026-12-09');
+INSERT INTO entregas_p00_versoes VALUES (1,900,700,'Entregue no prazo','2026-09-30','2026-09-30',1,'V1');
+INSERT INTO pre_alt_lotes VALUES (1,116),(2,133);
+INSERT INTO pre_alt_itens VALUES (1,1,293,3151,'ALTERACAO'),(2,1,293,3148,'ALTERACAO'),(3,1,353,3148,'SEM_ALTERACAO'),(4,1,368,3003,'SEM_ALTERACAO'),(5,1,353,3003,'ALTERACAO'),(6,1,353,3003,'SEM_ALTERACAO'),(7,2,343,3292,'ALTERACAO'),(8,1,353,700,'ALTERACAO'),(9,1,353,3148,'ALTERACAO');
+INSERT INTO pre_alt_liberacao_itens VALUES (1,1,1,353,'2026-10-28',NULL),(2,1,2,368,'2026-10-29',NULL),(3,2,3,405,'2026-11-04',NULL),(4,2,4,405,'2026-11-04',NULL),(5,2,5,353,'2026-11-03',NULL),(6,3,6,355,'2026-11-03',NULL),(7,3,7,397,'2026-12-01',NULL),(8,3,8,121,'2026-11-04',NULL),(9,1,1,353,'2026-10-29',NULL),(10,1,9,0,'2026-11-04',NULL);
+INSERT INTO entrega_planejamento_producao VALUES (1,353,'CONFIRMADO',1,2);
+INSERT INTO entrega_planejamento_versao VALUES (1,1,1,'BASELINE',0,'2026-10-28',NULL,'2026-11-04','OK',NULL,10,'2026-10-28'),(2,1,2,'REPLANEJAMENTO',1,'2026-10-28',NULL,'2026-11-11','OK','PRAZO',11,'2026-11-01');
+INSERT INTO entrega_planejamento_item VALUES (1,1,2,1,10,'2026-10-28','2026-11-04'),(2,2,2,1,11,'2026-10-28','2026-11-11');
+INSERT INTO funcao VALUES (1,'Alteração');
+INSERT INTO funcao_imagem VALUES (1,3148,1,'Em andamento',NULL,11),(2,3292,1,'Aprovado',NULL,10);
+INSERT INTO janela_operacional_ciclo VALUES (1,2,NULL,'2026-10-29 10:00:00','2026-11-01 10:00:00','ENCERRADO',10,11,NULL,NULL);
+INSERT INTO janela_operacional_ciclo_item VALUES (1,1);
+INSERT INTO janela_operacional_pausa VALUES (1,1,'2026-10-30 10:00:00','2026-10-31 10:00:00','HOLD',1);
+INSERT INTO historico_aprovacoes VALUES (25857,1,'Em andamento','Em aprovação','2026-11-30 12:01:16',10,11),(25858,1,'Em andamento','Em aprovação','2026-11-30 12:01:16',10,11),(26048,2,'Em aprovação','Aprovado com ajustes','2026-12-07',11,10);
+INSERT INTO log_alteracoes VALUES (1,2,'Em andamento','2026-12-02',10);
+INSERT INTO flow_issue VALUES (1,1,'ABERTA',1,1,'2026-11-10',NULL,NULL,NULL,10,NULL,11);
+INSERT INTO flow_issue_ciclo VALUES (1,1,'2026-11-10',NULL,'ABERTA',NULL);
+INSERT INTO review_batch VALUES (292,397,'2026-12-09','OPEN',1,'2026-12-09');
+INSERT INTO review_batch_items VALUES (1,292,3292,'2026-12-09',NULL);
+INSERT INTO render_alta VALUES (358633,3292,'Aprovado',2,'2026-12-07','2026-12-07',0,4955,NULL);
+INSERT INTO render_tentativas VALUES (4955,358633,3292,1,'CONCLUIDO','2026-12-07','2026-12-07 12:00:00','2026-12-08 12:00:00',NULL,NULL,'synthetic-job');
+INSERT INTO render_job_snapshots VALUES (1,4955,3292,'2026-12-08','{"RenderWidth":4000,"RenderHeight":5000}','synthetic-job');
+INSERT INTO pos_producao VALUES (115283,133,3292,358633,0,2,'2026-12-09',10,11);
+INSERT INTO acompanhamento_email VALUES (1,116,'manual','2026-11-05',0,NULL,NULL),(2,116,'arquivo','2026-10-28',0,NULL,1);
+INSERT INTO arquivos VALUES (1,116,NULL,'2026-10-28 11:01:00',10);
+INSERT INTO eventos_obra VALUES (1,116,'Reunião','2026-11-04',NULL,NULL);
+INSERT INTO feed_atualizacoes VALUES (1,353,'entrega_parcial','2026-11-06',11);
+
+-- Volume sintético (MariaDB SEQUENCE).
+INSERT INTO obra VALUES (250,'Obra sintética de volume','F-V',0,'2026-09-01',NULL);
+INSERT INTO entregas (id,obra_id,status,tipo_entrega,status_id,created_at)
+    SELECT 10000+seq,250,'Pendente','PADRAO',1,'2026-09-01' FROM seq_1_to_60;
+INSERT INTO imagens_cliente_obra
+    SELECT 10000+seq,250,CONCAT('Imagem sintética ',seq),'Exterior',1,NULL,0 FROM seq_1_to_1200;
+INSERT INTO entregas_itens
+    SELECT 10000+seq,10001+MOD(seq-1,60),10000+seq,'Pendente',NULL,NULL FROM seq_1_to_1200;
+INSERT INTO eventos_obra
+    SELECT 10000+seq,250,'Reunião',DATE_ADD('2026-09-01',INTERVAL MOD(seq,90) DAY),NULL,NULL FROM seq_1_to_1200;

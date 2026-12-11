@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flow Timeline · Improov</title>
+  <link rel="icon" href="../assets/icons/flow-favicon.png">
+  <link rel="stylesheet" href="../css/master.css">
+  <link rel="stylesheet" href="frontend/timeline.css?v=5.2">
+  <script defer src="vendor/gsap-3.13.0.min.js"></script>
+  <script type="module" src="frontend/app.mjs?v=5.2"></script>
+</head>
+<body>
+  <div id="app" data-mode="demo" aria-busy="true">
+    <header class="topbar" id="topbar"></header>
+    <main class="workspace">
+      <section class="project-head" id="project-head" aria-label="Obra selecionada"></section>
+      <div id="metrics" class="metrics" aria-label="Indicadores da obra"></div>
+      <section class="explorer" aria-label="Explorar obra">
+        <div class="tabs-bar"><nav id="views" aria-label="Visualizações"></nav><div id="filter-actions"></div></div>
+        <div id="filters" class="filters" hidden></div>
+        <div id="chips" class="chips" hidden></div>
+        <div class="explorer-body">
+          <div id="view" class="view"><p class="empty">Carregando obra…</p></div>
+          <aside id="detail" class="detail" aria-label="Detalhes" hidden></aside>
+        </div>
+      </section>
+      <footer id="footer"></footer>
+    </main>
+    <div class="sr-only" id="announcement" role="status" aria-live="polite"></div>
+  </div>
+  <noscript>Ative JavaScript para explorar o protótipo Flow Timeline.</noscript>
+</body>
+</html>
